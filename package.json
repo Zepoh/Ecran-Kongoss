@@ -1,0 +1,15 @@
+{
+  "name": "ecran-kongoss-poc",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Preuve de concept LAN First pour Écran-Kongoss",
+  "type": "module",
+  "scripts": {
+    "start": "node src/server.js",
+    "check": "node --check src/server.js && node --check src/public/app.js",
+    "smoke": "node test/smoke.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

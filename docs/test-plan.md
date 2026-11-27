@@ -1,0 +1,59 @@
+# Plan de test — PoC 0.1
+
+## Ce que le PoC doit démontrer
+
+1. Deux instances sur un même LAN se découvrent sans Internet.
+2. La présence d’un PC ne donne pas automatiquement accès à son écran.
+3. L’émetteur choisit explicitement l’écran ou la fenêtre à partager.
+4. Le spectateur doit accepter la demande avant l’affichage.
+5. Un flux vidéo sans audio est consultable sur un autre PC.
+6. L’émetteur peut arrêter la session.
+
+## Tests locaux reproductibles
+
+### Vérifications statiques
+
+- `npm run check` doit terminer sans erreur.
+- Le serveur doit démarrer sans téléchargement de dépendance.
+
+### Découverte avec deux instances
+
+- lancer les ports `47890` et `47892` sur le même PC ;
+- vérifier `GET /api/peers` sur chaque instance ;
+- vérifier que chaque réponse contient l’autre instance avec un âge inférieur à quelques secondes ;
+- arrêter une instance et vérifier qu’elle disparaît après expiration de l’annonce.
+
+### Parcours navigateur
+
+- ouvrir chaque instance dans un navigateur ;
+- lancer une demande de partage vers l’autre participant ;
+- refuser puis accepter la demande pour vérifier le consentement ;
+- partager une fenêtre et vérifier la vidéo ;
+- vérifier qu’aucune piste audio n’est créée ;
+- arrêter la session depuis l’émetteur.
+
+## Matrice à exécuter réellement
+
+| Émetteur | Spectateur | À vérifier |
+|---|---|---|
+| Windows | Windows | capture, découverte, flux local |
+| Windows | Linux | interopérabilité du navigateur et du flux |
+| Linux | Windows | capture, découverte, flux local |
+| Linux | Linux | capture, découverte, flux local |
+
+## Mesures à ajouter après le premier parcours
+
+- délai entre l’offre et la première image ;
+- stabilité de la session pendant cinq minutes ;
+- comportement avec texte, code, vidéo et animation ;
+- consommation CPU et débit réseau ;
+- comportement avec pare-feu Windows et profils Wi-Fi différents.
+
+Ces mesures ne sont pas déclarées réalisées tant qu’elles n’ont pas été exécutées et consignées.
+
+## Exécution locale du 27 novembre 2026
+
+- `npm run check` : réussi ;
+- smoke test contrôlé : réussi pour le serveur HTTP, la réception d’une annonce UDP et l’expiration d’un participant ;
+- parcours WebRTC et matrice Windows/Linux : non exécutés dans cet environnement ;
+- deux instances locales sur le même port UDP : non retenues comme preuve de découverte inter-PC, car le rebouclage du broadcast et le partage du socket ne reproduisent pas fidèlement deux machines physiques sous Windows.

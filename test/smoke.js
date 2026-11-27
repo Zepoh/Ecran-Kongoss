@@ -1,0 +1,79 @@
+import assert from "node:assert/strict";
+import dgram from "node:dgram";
+import http from "node:http";
+import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+const root = new URL("..", import.meta.url);
+const rootPath = fileURLToPath(root);
+const httpPort = 47990;
+const discoveryPort = 47991;
+
+function request(port, pathname) {
+  return new Promise((resolve, reject) => {
+    const req = http.get({ host: "127.0.0.1", port, path: pathname }, (res) => {
+      let body = "";
+      res.setEncoding("utf8");
+      res.on("data", (chunk) => { body += chunk; });
+      res.on("end", () => {
+        if (res.headers["content-type"]?.includes("application/json")) {
+          try { resolve({ status: res.statusCode, body: JSON.parse(body) }); }
+          catch (error) { reject(error); }
+        } else {
+          resolve({ status: res.statusCode, body });
+        }
+      });
+    });
+    req.setTimeout(3000, () => req.destroy(new Error("request timeout")));
+    req.on("error", reject);
+  });
+}
+
+function waitForListening(child) {
+  return new Promise((resolve, reject) => {
+    let output = "";
+    let errorOutput = "";
+    const timer = setTimeout(() => reject(new Error(`server did not start: ${output}`)), 5000);
+    child.stdout.on("data", (chunk) => {
+      output += chunk;
+      if (output.includes("Écran-Kongoss PoC:")) { clearTimeout(timer); resolve(); }
+    });
+    child.stderr.on("data", (chunk) => { errorOutput += chunk; });
+    child.on("exit", (code) => { if (code !== null && code !== 0) reject(new Error(`server exited with ${code}: ${output}${errorOutput}`)); });
+  });
+}
+
+function sendDiscoveryAnnouncement() {
+  return new Promise((resolve, reject) => {
+    const socket = dgram.createSocket("udp4");
+    const payload = Buffer.from(JSON.stringify({ kind: "ecran-kongoss/peer", id: "smoke-peer", name: "Smoke-Peer", host: "127.0.0.1", port: 47992 }));
+    socket.send(payload, discoveryPort, "127.0.0.1", (error) => {
+      socket.close();
+      if (error) reject(error); else resolve();
+    });
+  });
+}
+
+const children = [spawn(process.execPath, [fileURLToPath(new URL("src/server.js", root))], {
+  cwd: rootPath,
+  env: { ...process.env, EK_PORT: String(httpPort), EK_DISCOVERY_PORT: String(discoveryPort), EK_PEER_NAME: "Smoke-A" },
+  stdio: ["ignore", "pipe", "pipe"],
+})];
+
+try {
+  await Promise.all(children.map(waitForListening));
+  const page = await request(httpPort, "/");
+  assert.equal(page.status, 200);
+  await sendDiscoveryAnnouncement();
+  await new Promise((resolve) => setTimeout(resolve, 250));
+  const discovered = await request(httpPort, "/api/peers");
+  assert.equal(discovered.status, 200);
+  assert.ok(discovered.body.peers.some((peer) => peer.name === "Smoke-Peer"), JSON.stringify(discovered.body));
+  await new Promise((resolve) => setTimeout(resolve, 7000));
+  const expired = await request(httpPort, "/api/peers");
+  assert.equal(expired.status, 200);
+  assert.ok(!expired.body.peers.some((peer) => peer.name === "Smoke-Peer"), JSON.stringify(expired.body));
+  console.log("Smoke OK: serveur HTTP, découverte UDP et expiration vérifiés.");
+} finally {
+  for (const child of children) child.kill();
+}

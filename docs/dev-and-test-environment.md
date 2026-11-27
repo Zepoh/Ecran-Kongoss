@@ -1,0 +1,40 @@
+# Environnement logiciel et matériel
+
+## Développement minimal
+
+- Windows 10/11 pour le premier contexte de référence ;
+- Node.js 20 ou plus récent ;
+- Git ;
+- éditeur de code ;
+- navigateur récent avec WebRTC et `getDisplayMedia` : Chrome, Edge ou Firefox ;
+- PowerShell pour lancer les scripts du PoC.
+
+Le prototype actuel n’a pas de dépendance npm externe obligatoire. `npm install` n’est donc pas nécessaire pour ce premier socle.
+
+## Test d’interopérabilité recommandé
+
+- un PC Windows ;
+- un PC Linux récent, par exemple Ubuntu ou Debian ;
+- 4 Go de RAM minimum par PC, 8 Go recommandés pour travailler confortablement ;
+- CPU compatible avec l’encodage vidéo matériel si disponible ;
+- réseau local commun, Wi-Fi ou Ethernet, sans isolation des clients ;
+- pare-feu autorisant le trafic privé du prototype ;
+- deux écrans ne sont pas obligatoires, mais facilitent le test de partage d’une fenêtre.
+
+Chaque PC doit lancer son propre agent et ouvrir l’interface depuis `http://localhost:47890`. Il ne faut pas ouvrir l’interface distante par adresse IP pour le premier test : le contexte `localhost` est important pour les permissions de capture du navigateur. L’agent échange ensuite les messages nécessaires sur le LAN.
+
+## Ce qu’il faut mesurer
+
+- découverte et disparition d’un participant ;
+- réussite de la capture d’écran et de fenêtre ;
+- délai jusqu’à la première image ;
+- CPU, mémoire et débit sur l’émetteur et le spectateur ;
+- stabilité pendant cinq minutes ;
+- comportement avec texte, code, présentation et animation ;
+- impact des pare-feu Windows et Linux.
+
+Ces valeurs doivent venir de tests exécutés, pas d’estimations de conception.
+
+## Évolution possible
+
+Si l’expérience navigateur locale devient trop lourde ou trop contraignante, le même cœur réseau pourra être emballé dans une application desktop Electron ou Tauri. Ce choix ne doit intervenir qu’après les mesures du PoC : il ajouterait une couche de distribution, de permissions et de maintenance.

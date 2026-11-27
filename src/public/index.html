@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Écran-Kongoss — PoC LAN</title>
+    <style>
+      :root { color-scheme: light; font-family: system-ui, sans-serif; background: #f4f6f8; color: #17212b; }
+      body { max-width: 1100px; margin: 0 auto; padding: 24px; }
+      header, section { background: white; border: 1px solid #dbe1e6; border-radius: 12px; padding: 18px; margin-bottom: 16px; }
+      h1 { margin: 0 0 6px; font-size: 1.5rem; } h2 { font-size: 1.1rem; margin-top: 0; }
+      .muted { color: #64717d; font-size: .92rem; } .status { padding: 8px 10px; background: #eef5ff; border-radius: 8px; }
+      .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; } input { padding: 8px; border: 1px solid #bcc7d1; border-radius: 6px; }
+      button { border: 0; background: #1664c0; color: white; padding: 8px 12px; border-radius: 6px; cursor: pointer; }
+      button.secondary { background: #e8edf2; color: #17212b; } button.danger { background: #b3261e; }
+      .peer, .request, .stream { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; border-top: 1px solid #e5e9ed; padding: 12px 0; }
+      video { width: min(100%, 720px); max-height: 480px; background: #101418; border-radius: 8px; display: block; }
+      .hidden { display: none; } .error { color: #b3261e; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Écran-Kongoss</h1>
+      <div class="muted">Preuve de concept LAN First — vidéo uniquement, sans audio</div>
+      <p id="status" class="status">Initialisation…</p>
+      <div class="row">
+        <label for="name">Nom visible</label>
+        <input id="name" maxlength="80" />
+        <button id="save-name" class="secondary">Enregistrer</button>
+      </div>
+    </header>
+
+    <section>
+      <h2>Participants découverts sur le LAN</h2>
+      <p class="muted">La présence d’un participant ne donne pas accès à son écran.</p>
+      <div id="peers"></div>
+    </section>
+
+    <section id="requests-section" class="hidden">
+      <h2>Demandes de consultation</h2>
+      <div id="requests"></div>
+    </section>
+
+    <section id="streams-section" class="hidden">
+      <h2>Sessions</h2>
+      <div id="streams"></div>
+    </section>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
