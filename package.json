@@ -7,7 +7,9 @@
   "scripts": {
     "start": "node src/server.js",
     "check": "node --check src/server.js && node --check src/public/app.js",
-    "smoke": "node test/smoke.js"
+    "smoke": "node test/smoke.js",
+    "profile-test": "node test/profile-persistence.js",
+    "test": "npm run check && npm run smoke && npm run profile-test"
   },
   "engines": {
     "node": ">=20"

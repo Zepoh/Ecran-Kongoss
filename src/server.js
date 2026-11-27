@@ -8,7 +8,16 @@ import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const publicDir = path.join(__dirname, "public");
-const profilePath = process.env.EK_PROFILE_PATH || path.join(__dirname, "..", "work", "profile.json");
+
+function defaultProfilePath() {
+  const configDirectory = process.platform === "win32"
+    ? process.env.APPDATA || path.join(os.homedir(), "AppData", "Roaming")
+    : process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config");
+  return path.join(configDirectory, "Ecran-Kongoss", "profile.json");
+}
+
+const profilePath = process.env.EK_PROFILE_PATH || defaultProfilePath();
+const legacyProfilePath = path.join(__dirname, "..", "work", "profile.json");
 const HTTP_PORT = Number(process.env.EK_PORT || 47890);
 const DISCOVERY_PORT = Number(process.env.EK_DISCOVERY_PORT || 47891);
 const DISCOVERY_INTERVAL_MS = 2000;
@@ -21,9 +30,9 @@ function validPeerName(value) {
   return typeof value === "string" && value.trim() ? value.trim().slice(0, 80) : null;
 }
 
-function loadSavedPeerName() {
+function readSavedPeerName(filePath) {
   try {
-    const profile = JSON.parse(fs.readFileSync(profilePath, "utf8"));
+    const profile = JSON.parse(fs.readFileSync(filePath, "utf8"));
     return validPeerName(profile.name);
   } catch {
     return null;
@@ -35,8 +44,25 @@ function savePeerName(name) {
   fs.writeFileSync(profilePath, `${JSON.stringify({ name }, null, 2)}\n`, "utf8");
 }
 
+function loadSavedPeerName() {
+  const savedName = readSavedPeerName(profilePath);
+  if (savedName) return savedName;
+
+  // Preserve profiles created by versions that stored them inside the repository.
+  const legacyName = profilePath === legacyProfilePath ? null : readSavedPeerName(legacyProfilePath);
+  if (legacyName) {
+    savePeerName(legacyName);
+    return legacyName;
+  }
+  return null;
+}
+
 const peerNameFromEnvironment = validPeerName(process.env.EK_PEER_NAME);
-let peerName = peerNameFromEnvironment || loadSavedPeerName() || os.hostname();
+const savedPeerName = loadSavedPeerName();
+const forceEnvironmentName = process.env.EK_FORCE_PEER_NAME === "1" || process.env.EK_FORCE_PEER_NAME === "true";
+let peerName = forceEnvironmentName
+  ? peerNameFromEnvironment || savedPeerName || os.hostname()
+  : savedPeerName || peerNameFromEnvironment || os.hostname();
 
 function localHost() {
   if (process.env.EK_HOST) return process.env.EK_HOST;

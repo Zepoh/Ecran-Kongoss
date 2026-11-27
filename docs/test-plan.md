@@ -8,7 +8,7 @@
 4. Le spectateur doit accepter la demande avant l’affichage.
 5. Un flux vidéo sans audio est consultable sur un autre PC.
 6. L’émetteur peut arrêter la session.
-7. Le nom visible enregistré reste identique après rechargement de la page et redémarrage de l’agent.
+7. Le nom visible enregistré reste identique après rechargement de la page, redémarrage de l’agent et mise à jour du dépôt.
 8. L’émetteur affiche la confirmation que le spectateur reçoit la première image ; le spectateur affiche l’état de lecture du flux.
 
 ## Tests locaux reproductibles
@@ -69,6 +69,7 @@ Ces mesures ne sont pas déclarées réalisées tant qu’elles n’ont pas ét�
 - `npm run check` : réussi ;
 - smoke test contrôlé : réussi pour le serveur HTTP, la réception d’une annonce UDP et l’expiration d’un participant ;
 - persistance du nom visible : réussie après arrêt et redémarrage de l’agent avec un profil de test temporaire ;
+- correctif de persistance : le profil utilisateur est indépendant du dépôt, l’ancien `work/profile.json` est migré et le nom enregistré reste prioritaire sur `EK_PEER_NAME` ;
 - vérification réseau locale : l’agent écoute sur TCP `47890` et UDP `47891` ; le Wi-Fi `192.168.0.172` est actuellement classé Public et l’agent choisit l’adresse Radmin VPN `26.217.28.109` pour l’annonce ;
 - aucune règle entrante ciblée Node/`47890`/`47891` n’a été trouvée ; le test physique Windows–Windows n’est donc pas encore confirmé ;
 - diagnostic UDP : l’envoi direct et le broadcast dirigé `172.21.253.127` atteignent le PC B, alors que le broadcast général `255.255.255.255` ne permet pas la découverte dans la topologie de partage de connexion ;

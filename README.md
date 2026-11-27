@@ -24,13 +24,15 @@ npm start
 
 L’interface est disponible localement sur `http://localhost:47890`. Sur chaque PC, ouvrir l’interface depuis `localhost` ; l’agent local se charge de communiquer avec les autres PC du LAN.
 
-Le nom saisi dans `Nom visible` est enregistré localement par l’agent dans `work/profile.json` et reste disponible après un rechargement de la page ou un redémarrage du serveur. La variable `EK_PEER_NAME` peut le remplacer temporairement pour un test.
+Le nom saisi dans `Nom visible` est enregistré localement par l’agent dans le profil utilisateur : `%APPDATA%\Ecran-Kongoss\profile.json` sous Windows et `~/.config/Ecran-Kongoss/profile.json` sous Linux. Il reste donc disponible après un rechargement, un redémarrage et une mise à jour du dépôt. Une ancienne configuration située dans `work/profile.json` est migrée automatiquement.
+
+Une fois le nom enregistré dans l’interface, il est prioritaire sur `EK_PEER_NAME`. Cette variable sert uniquement à initialiser un profil de test sans configuration existante. Pour forcer temporairement un nom de test, définir aussi `EK_FORCE_PEER_NAME=true`.
 
 Pour inspecter deux interfaces sur une même machine :
 
 ```text
-$env:EK_PORT = "47890"; $env:EK_PEER_NAME = "PC-A"; npm start
-$env:EK_PORT = "47892"; $env:EK_PEER_NAME = "PC-B"; npm start
+$env:EK_PORT = "47890"; $env:EK_PROFILE_PATH = "$pwd\work\profile-a.json"; $env:EK_PEER_NAME = "PC-A"; npm start
+$env:EK_PORT = "47892"; $env:EK_PROFILE_PATH = "$pwd\work\profile-b.json"; $env:EK_PEER_NAME = "PC-B"; npm start
 ```
 
 La découverte LAN représentative doit être vérifiée sur deux PC distincts. Deux instances Windows partageant le même port UDP de découverte ne reproduisent pas toujours le comportement de deux machines physiques.
