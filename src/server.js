@@ -50,6 +50,26 @@ function localHost() {
 
 const advertisedHost = localHost();
 
+function ipv4Broadcast(address, netmask) {
+  const addressParts = address.split(".").map(Number);
+  const maskParts = netmask.split(".").map(Number);
+  if (addressParts.length !== 4 || maskParts.length !== 4 || [...addressParts, ...maskParts].some((part) => !Number.isInteger(part) || part < 0 || part > 255)) return null;
+  return addressParts.map((part, index) => (part | (255 ^ maskParts[index]))).join(".");
+}
+
+function discoveryTargets() {
+  const targets = new Set(["255.255.255.255"]);
+  for (const interfaces of Object.values(os.networkInterfaces())) {
+    for (const address of interfaces || []) {
+      if (address.family !== "IPv4" || address.internal) continue;
+      if (address.address !== advertisedHost && process.env.EK_HOST) continue;
+      const broadcast = ipv4Broadcast(address.address, address.netmask);
+      if (broadcast) targets.add(broadcast);
+    }
+  }
+  return [...targets];
+}
+
 function json(res, status, body) {
   const payload = JSON.stringify(body);
   res.writeHead(status, {
@@ -203,7 +223,7 @@ discovery.bind(DISCOVERY_PORT, "0.0.0.0", () => {
 
 function announce() {
   const payload = Buffer.from(JSON.stringify({ kind: "ecran-kongoss/peer", id: peerId, name: peerName, host: advertisedHost, port: HTTP_PORT }));
-  discovery.send(payload, 0, payload.length, DISCOVERY_PORT, "255.255.255.255");
+  for (const target of discoveryTargets()) discovery.send(payload, 0, payload.length, DISCOVERY_PORT, target);
   cleanPeers();
 }
 

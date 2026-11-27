@@ -19,7 +19,7 @@ Les décisions de protocole sont suivies dans `docs/decisions/`. Les règles de 
 Chaque PC exécute la même petite application Node.js :
 
 1. un serveur HTTP local sert l’interface et les API ;
-2. un agent UDP diffuse périodiquement l’identité du PC sur le LAN et écoute les annonces voisines ;
+2. un agent UDP diffuse périodiquement l’identité du PC sur le LAN, à la fois sur le broadcast général et sur le broadcast dirigé de l’interface annoncée, puis écoute les annonces voisines ;
 3. les agents échangent les messages de signalisation WebRTC par HTTP local ;
 4. les navigateurs établissent ensuite un flux vidéo WebRTC direct entre l’émetteur et le spectateur ;
 5. `getDisplayMedia` demande au système et au navigateur le choix explicite de l’écran ou de la fenêtre ;
@@ -43,7 +43,7 @@ PC-A / navigateur                         PC-B / navigateur
 
 ## Limites connues
 
-- Le broadcast UDP dépend du réseau local et peut être filtré par certains points d’accès Wi-Fi.
+- La découverte UDP dépend du réseau local et peut être filtrée par certains points d’accès Wi-Fi ou mécanismes de partage de connexion ; le broadcast dirigé réduit cette limitation sans remplacer un vrai réseau local commun.
 - Le navigateur ne découvre pas directement les hôtes : l’agent Node.js local fait cette adaptation.
 - Le PoC suppose une instance active par PC et un navigateur compatible.
 - La signalisation n’est pas authentifiée dans cet incrément ; elle ne doit pas être exposée à Internet.

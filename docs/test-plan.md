@@ -70,5 +70,6 @@ Ces mesures ne sont pas déclarées réalisées tant qu’elles n’ont pas ét�
 - persistance du nom visible : réussie après arrêt et redémarrage de l’agent avec un profil de test temporaire ;
 - vérification réseau locale : l’agent écoute sur TCP `47890` et UDP `47891` ; le Wi-Fi `192.168.0.172` est actuellement classé Public et l’agent choisit l’adresse Radmin VPN `26.217.28.109` pour l’annonce ;
 - aucune règle entrante ciblée Node/`47890`/`47891` n’a été trouvée ; le test physique Windows–Windows n’est donc pas encore confirmé ;
+- diagnostic UDP : l’envoi direct et le broadcast dirigé `172.21.253.127` atteignent le PC B, alors que le broadcast général `255.255.255.255` ne permet pas la découverte dans la topologie de partage de connexion ;
 - parcours WebRTC et matrice Windows/Linux : non exécutés dans cet environnement ;
 - deux instances locales sur le même port UDP : non retenues comme preuve de découverte inter-PC, car le rebouclage du broadcast et le partage du socket ne reproduisent pas fidèlement deux machines physiques sous Windows.
