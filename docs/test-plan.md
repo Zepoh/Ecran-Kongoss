@@ -9,6 +9,7 @@
 5. Un flux vidéo sans audio est consultable sur un autre PC.
 6. L’émetteur peut arrêter la session.
 7. Le nom visible enregistré reste identique après rechargement de la page et redémarrage de l’agent.
+8. L’émetteur affiche la confirmation que le spectateur reçoit la première image ; le spectateur affiche l’état de lecture du flux.
 
 ## Tests locaux reproductibles
 

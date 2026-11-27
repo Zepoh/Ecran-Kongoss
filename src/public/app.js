@@ -9,6 +9,7 @@ const connections = new Map();
 const pendingCandidates = new Map();
 const requests = new Map();
 const localShares = new Map();
+const peerNames = new Map();
 let identity;
 
 const escapeHtml = (value) => String(value).replace(/[&<>'"]/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" }[character]));
@@ -30,7 +31,14 @@ function signal(toPeerId, sessionId, type, payload) {
 }
 
 function peerLabel(peerId) {
-  return document.querySelector(`[data-peer-name="${CSS.escape(peerId)}"]`)?.textContent || peerId;
+  return document.querySelector(`[data-peer-name="${CSS.escape(peerId)}"]`)?.textContent.trim() || peerNames.get(peerId) || peerId;
+}
+
+function setSessionState(sessionId, message, error = false) {
+  for (const state of document.querySelectorAll(`[data-session-state="${CSS.escape(sessionId)}"]`)) {
+    state.textContent = message;
+    state.classList.toggle("error", error);
+  }
 }
 
 function addStream(peerId, sessionId, stream) {
@@ -38,8 +46,18 @@ function addStream(peerId, sessionId, stream) {
   const wrapper = document.createElement("div");
   wrapper.className = "stream";
   wrapper.dataset.stream = sessionId;
-  wrapper.innerHTML = `<div><strong>${escapeHtml(peerLabel(peerId))}</strong><video autoplay playsinline></video></div><button class="danger">Arrêter</button>`;
-  wrapper.querySelector("video").srcObject = stream;
+  wrapper.innerHTML = `<div><strong>Flux reçu de ${escapeHtml(peerLabel(peerId))}</strong><div class="stream-state" data-session-state="${escapeHtml(sessionId)}">Connexion établie — attente de la première image…</div><video autoplay playsinline></video></div><button class="danger">Arrêter</button>`;
+  const video = wrapper.querySelector("video");
+  let receiverConfirmed = false;
+  video.onplaying = () => {
+    setSessionState(sessionId, `Image reçue — ${peerLabel(peerId)} confirme la lecture.`);
+    if (!receiverConfirmed) {
+      receiverConfirmed = true;
+      signal(peerId, sessionId, "stream-started", { startedAt: Date.now() }).catch((error) => setStatus(error.message, true));
+    }
+  };
+  video.onerror = () => setSessionState(sessionId, "Erreur de lecture du flux vidéo.", true);
+  video.srcObject = stream;
   wrapper.querySelector("button").onclick = () => {
     connections.get(sessionId)?.close();
     connections.delete(sessionId);
@@ -54,7 +72,7 @@ function addLocalShare(peerId, sessionId, stream, connection) {
   const wrapper = document.createElement("div");
   wrapper.className = "stream";
   wrapper.dataset.localStream = sessionId;
-  wrapper.innerHTML = `<span>Partage actif vers <strong>${escapeHtml(peerLabel(peerId))}</strong></span><button class="danger">Arrêter</button>`;
+  wrapper.innerHTML = `<span>Partage actif vers <strong>${escapeHtml(peerLabel(peerId))}</strong><div class="stream-state" data-session-state="${escapeHtml(sessionId)}">Connexion en cours — attente de l’acceptation.</div></span><button class="danger">Arrêter</button>`;
   wrapper.querySelector("button").onclick = () => stopLocalShare(sessionId);
   streamsEl.append(wrapper);
   localShares.set(sessionId, { stream, connection });
@@ -76,6 +94,14 @@ function makeConnection(peerId, sessionId) {
   if (!pendingCandidates.has(sessionId)) pendingCandidates.set(sessionId, []);
   connection.onicecandidate = ({ candidate }) => { if (candidate) signal(peerId, sessionId, "candidate", candidate.toJSON()).catch((error) => setStatus(error.message, true)); };
   connection.onconnectionstatechange = () => {
+    const stateMessages = {
+      connected: "Connexion établie — attente de la confirmation de l’image.",
+      connecting: "Connexion WebRTC en cours…",
+      disconnected: "Connexion interrompue.",
+      failed: "Connexion échouée.",
+      closed: "Session fermée.",
+    };
+    setSessionState(sessionId, stateMessages[connection.connectionState] || connection.connectionState, connection.connectionState === "failed");
     if (["failed", "closed", "disconnected"].includes(connection.connectionState)) setStatus(`Session avec ${peerLabel(peerId)} : ${connection.connectionState}`, connection.connectionState === "failed");
   };
   connection.ontrack = ({ streams }) => { if (streams[0] && !document.querySelector(`[data-stream="${CSS.escape(sessionId)}"]`)) addStream(peerId, sessionId, streams[0]); };
@@ -147,6 +173,9 @@ async function handleSignal(message) {
     await connection.setRemoteDescription(message.payload);
     for (const candidate of pendingCandidates.get(message.sessionId) || []) await connection.addIceCandidate(candidate);
     pendingCandidates.set(message.sessionId, []);
+  } else if (message.type === "stream-started") {
+    setSessionState(message.sessionId, `Image reçue par ${peerLabel(message.fromPeerId)}.`);
+    setStatus(`${peerLabel(message.fromPeerId)} reçoit maintenant l’image.`);
   } else if (message.type === "candidate") {
     if (connection.remoteDescription) await connection.addIceCandidate(message.payload);
     else pendingCandidates.get(message.sessionId)?.push(message.payload);
@@ -165,6 +194,7 @@ async function pollSignals() {
 async function refreshPeers() {
   try {
     const { peers } = await api("/api/peers");
+    for (const peer of peers) peerNames.set(peer.id, peer.name);
     peersEl.innerHTML = "";
     for (const peer of peers) {
       const row = document.createElement("div");
