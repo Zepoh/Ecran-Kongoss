@@ -11,6 +11,7 @@ const pendingCandidates = new Map();
 const requests = new Map();
 const localShares = new Map();
 const peerNames = new Map();
+const qualityMonitors = new Map();
 let identity;
 
 const escapeHtml = (value) => String(value).replace(/[&<>'"]/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" }[character]));
@@ -49,12 +50,74 @@ function setSessionState(sessionId, message, error = false) {
   }
 }
 
+function setQualityState(sessionId, message, warning = false) {
+  for (const quality of document.querySelectorAll(`[data-session-quality="${CSS.escape(sessionId)}"]`)) {
+    quality.textContent = message;
+    quality.classList.toggle("warning", warning);
+  }
+}
+
+function formatBitrate(bitsPerSecond) {
+  if (!Number.isFinite(bitsPerSecond) || bitsPerSecond <= 0) return "débit en attente";
+  if (bitsPerSecond >= 1_000_000) return `${(bitsPerSecond / 1_000_000).toFixed(1)} Mb/s`;
+  return `${Math.round(bitsPerSecond / 1_000)} kb/s`;
+}
+
+function startQualityMonitor(sessionId, connection) {
+  let previous;
+  let stopped = false;
+
+  const poll = async () => {
+    if (stopped) return;
+    try {
+      const report = await connection.getStats();
+      let inbound;
+      const candidatePairs = [];
+      report.forEach((stat) => {
+        if (stat.type === "inbound-rtp" && (stat.kind === "video" || stat.mediaType === "video")) inbound = stat;
+        if (stat.type === "candidate-pair" && (stat.selected || stat.nominated || stat.state === "succeeded")) candidatePairs.push(stat);
+      });
+
+      if (!inbound) {
+        setQualityState(sessionId, "Qualité réseau : mesure en cours…");
+      } else {
+        const now = Date.now();
+        const elapsedSeconds = previous ? Math.max((now - previous.time) / 1000, 0.001) : 0;
+        const bytesDelta = previous ? Math.max((inbound.bytesReceived || 0) - previous.bytesReceived, 0) : 0;
+        const lostDelta = previous ? Math.max((inbound.packetsLost || 0) - previous.packetsLost, 0) : 0;
+        const receivedDelta = previous ? Math.max((inbound.packetsReceived || 0) - previous.packetsReceived, 0) : 0;
+        const packetTotal = lostDelta + receivedDelta;
+        const loss = packetTotal > 0 ? `${((lostDelta / packetTotal) * 100).toFixed(1)} %` : "en attente";
+        const selectedPair = candidatePairs.find((pair) => pair.selected) || candidatePairs.find((pair) => pair.nominated) || candidatePairs[0];
+        const rtt = selectedPair?.currentRoundTripTime != null ? `${Math.round(selectedPair.currentRoundTripTime * 1000)} ms` : "en attente";
+        const bitrate = elapsedSeconds > 0 ? formatBitrate((bytesDelta * 8) / elapsedSeconds) : "débit en attente";
+        const size = inbound.frameWidth && inbound.frameHeight ? ` · ${inbound.frameWidth}×${inbound.frameHeight}` : "";
+        const dropped = inbound.framesDropped != null ? ` · images perdues ${inbound.framesDropped}` : "";
+        const warning = packetTotal >= 20 && (lostDelta / packetTotal) >= 0.05;
+        setQualityState(sessionId, `Qualité réseau : RTT ${rtt} · débit entrant ${bitrate} · pertes ${loss}${size}${dropped}`, warning);
+        previous = { time: now, bytesReceived: inbound.bytesReceived || 0, packetsLost: inbound.packetsLost || 0, packetsReceived: inbound.packetsReceived || 0 };
+      }
+    } catch {
+      setQualityState(sessionId, "Qualité réseau : mesures indisponibles.", true);
+    }
+    if (!stopped) qualityMonitors.set(sessionId, setTimeout(poll, 2000));
+  };
+
+  qualityMonitors.set(sessionId, setTimeout(poll, 500));
+}
+
+function stopQualityMonitor(sessionId) {
+  const timer = qualityMonitors.get(sessionId);
+  if (timer) clearTimeout(timer);
+  qualityMonitors.delete(sessionId);
+}
+
 function addStream(peerId, sessionId, stream) {
   streamsSection.classList.remove("hidden");
   const wrapper = document.createElement("div");
   wrapper.className = "stream";
   wrapper.dataset.stream = sessionId;
-  wrapper.innerHTML = `<div><strong>Flux reçu de ${escapeHtml(peerLabel(peerId))}</strong><div class="stream-state" data-session-state="${escapeHtml(sessionId)}">Connexion établie — attente de la première image…</div><video autoplay muted playsinline></video></div><button class="danger">Arrêter</button>`;
+  wrapper.innerHTML = `<div><strong>Flux reçu de ${escapeHtml(peerLabel(peerId))}</strong><div class="stream-state" data-session-state="${escapeHtml(sessionId)}">Connexion établie — attente de la première image…</div><div class="quality" data-session-quality="${escapeHtml(sessionId)}">Qualité réseau : mesure en cours…</div><video autoplay muted playsinline></video></div><button class="danger">Arrêter</button>`;
   const video = wrapper.querySelector("video");
   let receiverConfirmed = false;
   video.muted = true;
@@ -69,7 +132,9 @@ function addStream(peerId, sessionId, stream) {
   video.onerror = () => setSessionState(sessionId, "Erreur de lecture du flux vidéo.", true);
   video.srcObject = stream;
   video.play().catch((error) => setSessionState(sessionId, `Lecture vidéo bloquée : ${error.message}`, true));
+  startQualityMonitor(sessionId, connections.get(sessionId));
   wrapper.querySelector("button").onclick = () => {
+    stopQualityMonitor(sessionId);
     connections.get(sessionId)?.close();
     connections.delete(sessionId);
     wrapper.remove();
@@ -109,7 +174,10 @@ function makeConnection(peerId, sessionId) {
   if (!pendingCandidates.has(sessionId)) pendingCandidates.set(sessionId, []);
   connection.onicecandidate = ({ candidate }) => { if (candidate) signal(peerId, sessionId, "candidate", candidate.toJSON()).catch((error) => setStatus(error.message, true)); };
   connection.oniceconnectionstatechange = () => {
-    if (connection.iceConnectionState === "failed") setSessionState(sessionId, "Échec ICE : le navigateur ne peut pas ouvrir le canal vidéo.", true);
+    if (connection.iceConnectionState === "failed") {
+      setSessionState(sessionId, "Échec ICE : le navigateur ne peut pas ouvrir le canal vidéo.", true);
+      setQualityState(sessionId, "Qualité réseau : connexion ICE échouée.", true);
+    }
   };
   connection.onicecandidateerror = ({ errorText }) => setStatus(`Erreur ICE : ${errorText || "candidat réseau indisponible"}`, true);
   connection.onconnectionstatechange = () => {
@@ -121,6 +189,10 @@ function makeConnection(peerId, sessionId) {
       closed: "Session fermée.",
     };
     setSessionState(sessionId, stateMessages[connection.connectionState] || connection.connectionState, connection.connectionState === "failed");
+    if (["failed", "closed"].includes(connection.connectionState)) {
+      setQualityState(sessionId, "Qualité réseau : session terminée.", true);
+      stopQualityMonitor(sessionId);
+    }
     if (["failed", "closed", "disconnected"].includes(connection.connectionState)) setStatus(`Session avec ${peerLabel(peerId)} : ${connection.connectionState}`, connection.connectionState === "failed");
   };
   connection.ontrack = ({ streams }) => { if (streams[0] && !document.querySelector(`[data-stream="${CSS.escape(sessionId)}"]`)) addStream(peerId, sessionId, streams[0]); };
