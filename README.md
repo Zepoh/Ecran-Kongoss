@@ -24,6 +24,8 @@ npm start
 
 L’interface est disponible localement sur `http://localhost:47890`. Sur chaque PC, ouvrir l’interface depuis `localhost` ; l’agent local se charge de communiquer avec les autres PC du LAN.
 
+Le nom saisi dans `Nom visible` est enregistré localement par l’agent dans `work/profile.json` et reste disponible après un rechargement de la page ou un redémarrage du serveur. La variable `EK_PEER_NAME` peut le remplacer temporairement pour un test.
+
 Pour inspecter deux interfaces sur une même machine :
 
 ```text

@@ -8,14 +8,35 @@ import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const publicDir = path.join(__dirname, "public");
+const profilePath = process.env.EK_PROFILE_PATH || path.join(__dirname, "..", "work", "profile.json");
 const HTTP_PORT = Number(process.env.EK_PORT || 47890);
 const DISCOVERY_PORT = Number(process.env.EK_DISCOVERY_PORT || 47891);
 const DISCOVERY_INTERVAL_MS = 2000;
 const PEER_TTL_MS = 6500;
 const peerId = process.env.EK_PEER_ID || crypto.randomUUID();
-let peerName = process.env.EK_PEER_NAME || os.hostname();
 const peers = new Map();
 const signalQueues = [];
+
+function validPeerName(value) {
+  return typeof value === "string" && value.trim() ? value.trim().slice(0, 80) : null;
+}
+
+function loadSavedPeerName() {
+  try {
+    const profile = JSON.parse(fs.readFileSync(profilePath, "utf8"));
+    return validPeerName(profile.name);
+  } catch {
+    return null;
+  }
+}
+
+function savePeerName(name) {
+  fs.mkdirSync(path.dirname(profilePath), { recursive: true });
+  fs.writeFileSync(profilePath, `${JSON.stringify({ name }, null, 2)}\n`, "utf8");
+}
+
+const peerNameFromEnvironment = validPeerName(process.env.EK_PEER_NAME);
+let peerName = peerNameFromEnvironment || loadSavedPeerName() || os.hostname();
 
 function localHost() {
   if (process.env.EK_HOST) return process.env.EK_HOST;
@@ -139,7 +160,11 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/api/peers") return json(res, 200, { peers: publicPeers() });
     if (req.method === "POST" && url.pathname === "/api/profile") {
       const body = await requestBody(req);
-      if (typeof body.name === "string" && body.name.trim()) peerName = body.name.trim().slice(0, 80);
+      const nextName = validPeerName(body.name);
+      if (nextName) {
+        peerName = nextName;
+        savePeerName(peerName);
+      }
       return json(res, 200, { id: peerId, name: peerName });
     }
     if (req.method === "POST" && url.pathname === "/api/signal") return routeSignal(await requestBody(req), res);
