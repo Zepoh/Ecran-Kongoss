@@ -15,6 +15,7 @@
       button.secondary { background: #e8edf2; color: #17212b; } button.danger { background: #b3261e; }
       .peer, .request, .stream { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; border-top: 1px solid #e5e9ed; padding: 12px 0; }
       video { width: min(100%, 720px); max-height: 480px; background: #101418; border-radius: 8px; display: block; }
+      .role { display: inline-block; margin: 0 0 12px; padding: 6px 10px; border-radius: 999px; background: #e8edf2; color: #334454; font-weight: 600; }
       .stream-state { color: #536271; font-size: .92rem; margin: 4px 0 8px; } .stream-state.error { color: #b3261e; }
       .hidden { display: none; } .error { color: #b3261e; }
     </style>
@@ -24,6 +25,7 @@
       <h1>Écran-Kongoss</h1>
       <div class="muted">Preuve de concept LAN First — vidéo uniquement, sans audio</div>
       <p id="status" class="status">Initialisation…</p>
+      <p id="role" class="role">Rôle actuel : Aucun partage actif</p>
       <div class="row">
         <label for="name">Nom visible</label>
         <input id="name" maxlength="80" />

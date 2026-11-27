@@ -5,6 +5,7 @@ const requestsEl = document.querySelector("#requests");
 const requestsSection = document.querySelector("#requests-section");
 const streamsEl = document.querySelector("#streams");
 const streamsSection = document.querySelector("#streams-section");
+const roleEl = document.querySelector("#role");
 const connections = new Map();
 const pendingCandidates = new Map();
 const requests = new Map();
@@ -26,8 +27,15 @@ function setStatus(message, error = false) {
   statusEl.classList.toggle("error", error);
 }
 
+function updateRole() {
+  const sending = localShares.size > 0;
+  const receiving = streamsEl.querySelectorAll("[data-stream]").length > 0;
+  const role = sending && receiving ? "Émetteur et spectateur" : sending ? "Émetteur — vous partagez votre écran" : receiving ? "Spectateur — vous recevez un écran" : "Aucun partage actif";
+  roleEl.textContent = `Rôle actuel : ${role}`;
+}
+
 function signal(toPeerId, sessionId, type, payload) {
-  return api("/api/signal", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ toPeerId, fromPeerId: identity.id, sessionId, type, payload }) });
+  return api("/api/signal", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ toPeerId, fromPeerId: identity.id, fromPeerName: identity.name, sessionId, type, payload }) });
 }
 
 function peerLabel(peerId) {
@@ -46,11 +54,13 @@ function addStream(peerId, sessionId, stream) {
   const wrapper = document.createElement("div");
   wrapper.className = "stream";
   wrapper.dataset.stream = sessionId;
-  wrapper.innerHTML = `<div><strong>Flux reçu de ${escapeHtml(peerLabel(peerId))}</strong><div class="stream-state" data-session-state="${escapeHtml(sessionId)}">Connexion établie — attente de la première image…</div><video autoplay playsinline></video></div><button class="danger">Arrêter</button>`;
+  wrapper.innerHTML = `<div><strong>Flux reçu de ${escapeHtml(peerLabel(peerId))}</strong><div class="stream-state" data-session-state="${escapeHtml(sessionId)}">Connexion établie — attente de la première image…</div><video autoplay muted playsinline></video></div><button class="danger">Arrêter</button>`;
   const video = wrapper.querySelector("video");
   let receiverConfirmed = false;
+  video.muted = true;
+  video.onloadedmetadata = () => setSessionState(sessionId, `Flux reçu (${video.videoWidth}×${video.videoHeight}) — démarrage de la lecture…`);
   video.onplaying = () => {
-    setSessionState(sessionId, `Image reçue — ${peerLabel(peerId)} confirme la lecture.`);
+    setSessionState(sessionId, `Image visible (${video.videoWidth}×${video.videoHeight}) — ${peerLabel(peerId)} confirme la lecture.`);
     if (!receiverConfirmed) {
       receiverConfirmed = true;
       signal(peerId, sessionId, "stream-started", { startedAt: Date.now() }).catch((error) => setStatus(error.message, true));
@@ -58,13 +68,16 @@ function addStream(peerId, sessionId, stream) {
   };
   video.onerror = () => setSessionState(sessionId, "Erreur de lecture du flux vidéo.", true);
   video.srcObject = stream;
+  video.play().catch((error) => setSessionState(sessionId, `Lecture vidéo bloquée : ${error.message}`, true));
   wrapper.querySelector("button").onclick = () => {
     connections.get(sessionId)?.close();
     connections.delete(sessionId);
     wrapper.remove();
     if (!streamsEl.children.length) streamsSection.classList.add("hidden");
+    updateRole();
   };
   streamsEl.append(wrapper);
+  updateRole();
 }
 
 function addLocalShare(peerId, sessionId, stream, connection) {
@@ -76,6 +89,7 @@ function addLocalShare(peerId, sessionId, stream, connection) {
   wrapper.querySelector("button").onclick = () => stopLocalShare(sessionId);
   streamsEl.append(wrapper);
   localShares.set(sessionId, { stream, connection });
+  updateRole();
 }
 
 function stopLocalShare(sessionId) {
@@ -86,6 +100,7 @@ function stopLocalShare(sessionId) {
   localShares.delete(sessionId);
   document.querySelector(`[data-local-stream="${CSS.escape(sessionId)}"]`)?.remove();
   if (!streamsEl.children.length) streamsSection.classList.add("hidden");
+  updateRole();
 }
 
 function makeConnection(peerId, sessionId) {
@@ -93,6 +108,10 @@ function makeConnection(peerId, sessionId) {
   connections.set(sessionId, connection);
   if (!pendingCandidates.has(sessionId)) pendingCandidates.set(sessionId, []);
   connection.onicecandidate = ({ candidate }) => { if (candidate) signal(peerId, sessionId, "candidate", candidate.toJSON()).catch((error) => setStatus(error.message, true)); };
+  connection.oniceconnectionstatechange = () => {
+    if (connection.iceConnectionState === "failed") setSessionState(sessionId, "Échec ICE : le navigateur ne peut pas ouvrir le canal vidéo.", true);
+  };
+  connection.onicecandidateerror = ({ errorText }) => setStatus(`Erreur ICE : ${errorText || "candidat réseau indisponible"}`, true);
   connection.onconnectionstatechange = () => {
     const stateMessages = {
       connected: "Connexion établie — attente de la confirmation de l’image.",
@@ -155,6 +174,7 @@ async function acceptRequest(sessionId, request) {
 }
 
 async function handleSignal(message) {
+  if (message.fromPeerName) peerNames.set(message.fromPeerId, message.fromPeerName);
   if (message.type === "offer") {
     if (!pendingCandidates.has(message.sessionId)) pendingCandidates.set(message.sessionId, []);
     requests.set(message.sessionId, message);
@@ -199,7 +219,7 @@ async function refreshPeers() {
     for (const peer of peers) {
       const row = document.createElement("div");
       row.className = "peer";
-      row.innerHTML = peer.self ? `<span data-peer-name="${escapeHtml(peer.id)}"><strong>${escapeHtml(peer.name)}</strong> (ce PC)</span><span class="muted">${escapeHtml(peer.host)}:${peer.port}</span>` : `<span data-peer-name="${escapeHtml(peer.id)}"><strong>${escapeHtml(peer.name)}</strong><br><span class="muted">${escapeHtml(peer.host)}:${peer.port}</span></span><button>Partager mon écran</button>`;
+      row.innerHTML = peer.self ? `<span data-peer-name="${escapeHtml(peer.id)}"><strong>${escapeHtml(peer.name)}</strong> (ce PC)</span><span class="muted">${escapeHtml(peer.host)}:${peer.port}</span>` : `<span data-peer-name="${escapeHtml(peer.id)}"><strong>${escapeHtml(peer.name)}</strong><br><span class="muted">${escapeHtml(peer.host)}:${peer.port}</span></span><button aria-label="Partager l’écran de ${escapeHtml(peer.name)}">Partager l’écran de ${escapeHtml(peer.name)}</button>`;
       if (!peer.self) row.querySelector("button").onclick = () => startShare(peer.id);
       peersEl.append(row);
     }
