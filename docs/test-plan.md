@@ -34,9 +34,20 @@
 
 ## Matrice à exécuter réellement
 
+### Première étape validée : Windows–Windows
+
+Le premier parcours physique porte sur deux PC Windows. Il doit confirmer la découverte, le consentement de partage et le flux vidéo sans audio, sans exiger une seconde machine Linux.
+
 | Émetteur | Spectateur | À vérifier |
 |---|---|---|
 | Windows | Windows | capture, découverte, flux local |
+
+### Étape d’interopérabilité ultérieure
+
+Les parcours Linux restent à exécuter après la première validation Windows–Windows.
+
+| Émetteur | Spectateur | À vérifier |
+|---|---|---|
 | Windows | Linux | interopérabilité du navigateur et du flux |
 | Linux | Windows | capture, découverte, flux local |
 | Linux | Linux | capture, découverte, flux local |
