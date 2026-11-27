@@ -66,5 +66,7 @@ Ces mesures ne sont pas déclarées réalisées tant qu’elles n’ont pas ét�
 
 - `npm run check` : réussi ;
 - smoke test contrôlé : réussi pour le serveur HTTP, la réception d’une annonce UDP et l’expiration d’un participant ;
+- vérification réseau locale : l’agent écoute sur TCP `47890` et UDP `47891` ; le Wi-Fi `192.168.0.172` est actuellement classé Public et l’agent choisit l’adresse Radmin VPN `26.217.28.109` pour l’annonce ;
+- aucune règle entrante ciblée Node/`47890`/`47891` n’a été trouvée ; le test physique Windows–Windows n’est donc pas encore confirmé ;
 - parcours WebRTC et matrice Windows/Linux : non exécutés dans cet environnement ;
 - deux instances locales sur le même port UDP : non retenues comme preuve de découverte inter-PC, car le rebouclage du broadcast et le partage du socket ne reproduisent pas fidèlement deux machines physiques sous Windows.
