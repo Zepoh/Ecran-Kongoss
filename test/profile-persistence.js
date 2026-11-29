@@ -74,6 +74,19 @@ try {
   child = startServer();
   await waitForListening(child);
   assert.equal((await request("GET", "/api/info")).body.name, "PC-B");
+  const localInfo = (await request("GET", "/api/info")).body;
+  await request("POST", "/internal/signal", {
+    toPeerId: localInfo.id,
+    fromPeerId: "signal-peer",
+    fromPeerName: "Signal-Peer",
+    fromPeerHost: "127.0.0.1",
+    fromPeerPort: 47995,
+    sessionId: "signal-test",
+    type: "offer",
+    payload: { type: "offer", sdp: "test" },
+  });
+  const learnedPeers = await request("GET", "/api/peers");
+  assert.ok(learnedPeers.body.peers.some((peer) => peer.id === "signal-peer" && peer.host === "127.0.0.1"));
   const saved = await request("POST", "/api/profile", { name: "Benilde" });
   assert.equal(saved.body.name, "Benilde");
   await request("POST", "/api/logs", { event: "profile-test-event", details: { role: "receiver" } });

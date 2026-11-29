@@ -55,11 +55,13 @@ Le récepteur affiche le RTT, le débit entrant, les pertes de paquets, la réso
 
 Chaque PC conserve localement les activités de son navigateur et de son agent, qu’il soit émetteur ou récepteur. Les événements de partage, de découverte, de signalisation, d’ICE/WebRTC, de lecture vidéo et de qualité de connexion sont enregistrés au format JSONL.
 
-Le bouton `Copier les logs des dernières 24 h` copie les logs de l’instance locale. Pour analyser une session, copier les logs des deux PC et les comparer avec leur identifiant de session. Aucun contenu vidéo n’est enregistré.
+Le bouton `Copier les logs des dernières 24 h` copie les logs de l’instance locale. Si le navigateur bloque le presse-papier, le bouton `Télécharger les logs` fournit le même contenu dans un fichier `.jsonl`. Pour analyser une session, copier les logs des deux PC et les comparer avec leur identifiant de session. Aucun contenu vidéo n’est enregistré.
 
 Les logs sont conservés pendant 24 heures puis nettoyés automatiquement, au démarrage de l’agent et pendant son fonctionnement. Sous Windows, ils sont stockés dans `%LOCALAPPDATA%\Ecran-Kongoss\logs` ; ils ne font pas partie du dépôt Git.
 
 Si le bouton affiche `Not found` après une mise à jour, l’ancien agent Node.js est encore actif en mémoire. Arrêter la fenêtre PowerShell avec `Ctrl+C`, exécuter `git pull`, puis relancer `npm start`.
+
+Dans une session d’émission, l’interface affiche la source sélectionnée — écran, fenêtre ou onglet — lorsque le navigateur fournit son libellé. Certains navigateurs masquent le nom exact de la fenêtre pour des raisons de sécurité.
 
 ## Parcours de test minimal
 
