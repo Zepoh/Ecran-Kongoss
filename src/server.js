@@ -33,7 +33,6 @@ const HTTP_PORT = Number(process.env.EK_PORT || 47890);
 const DISCOVERY_PORT = Number(process.env.EK_DISCOVERY_PORT || 47891);
 const DISCOVERY_INTERVAL_MS = 2000;
 const PEER_TTL_MS = 6500;
-const peerId = process.env.EK_PEER_ID || crypto.randomUUID();
 const peers = new Map();
 const signalQueues = [];
 
@@ -142,6 +141,42 @@ function loadSavedPeerName() {
   return null;
 }
 
+const identityKeyPath = process.env.EK_IDENTITY_KEY_PATH || path.join(path.dirname(profilePath), "identity-key.json");
+
+function loadOrCreateIdentity() {
+  try {
+    const saved = JSON.parse(fs.readFileSync(identityKeyPath, "utf8"));
+    if (saved.peerId && saved.publicKey && saved.privateKey) {
+      return {
+        peerId: saved.peerId,
+        publicKey: saved.publicKey,
+        privateKey: crypto.createPrivateKey({ key: Buffer.from(saved.privateKey, "base64"), format: "der", type: "pkcs8" }),
+      };
+    }
+  } catch {
+    // Generate the installation identity below.
+  }
+
+  const generated = crypto.generateKeyPairSync("ed25519");
+  const identity = {
+    peerId: crypto.randomUUID(),
+    publicKey: generated.publicKey.export({ type: "spki", format: "der" }).toString("base64"),
+    privateKey: generated.privateKey.export({ type: "pkcs8", format: "der" }).toString("base64"),
+  };
+  fs.mkdirSync(path.dirname(identityKeyPath), { recursive: true });
+  fs.writeFileSync(identityKeyPath, `${JSON.stringify(identity, null, 2)}\n`, "utf8");
+  return {
+    peerId: identity.peerId,
+    publicKey: identity.publicKey,
+    privateKey: generated.privateKey,
+  };
+}
+
+const localIdentity = loadOrCreateIdentity();
+const peerId = process.env.EK_PEER_ID || localIdentity.peerId;
+const publicKey = localIdentity.publicKey;
+const privateKey = localIdentity.privateKey;
+
 const peerNameFromEnvironment = validPeerName(process.env.EK_PEER_NAME);
 const savedPeerName = loadSavedPeerName();
 const forceEnvironmentName = process.env.EK_FORCE_PEER_NAME === "1" || process.env.EK_FORCE_PEER_NAME === "true";
@@ -149,17 +184,40 @@ let peerName = forceEnvironmentName
   ? peerNameFromEnvironment || savedPeerName || os.hostname()
   : savedPeerName || peerNameFromEnvironment || os.hostname();
 
-function localHost() {
-  if (process.env.EK_HOST) return process.env.EK_HOST;
-  for (const interfaces of Object.values(os.networkInterfaces())) {
-    for (const address of interfaces || []) {
-      if (address.family === "IPv4" && !address.internal) return address.address;
-    }
-  }
-  return "127.0.0.1";
+function isPrivateIPv4(address) {
+  const parts = address.split(".").map(Number);
+  if (parts.length !== 4 || parts.some((part) => !Number.isInteger(part) || part < 0 || part > 255)) return false;
+  return parts[0] === 10 || (parts[0] === 192 && parts[1] === 168) || (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31);
 }
 
-const advertisedHost = localHost();
+function interfaceScore(interfaceName, address) {
+  const name = interfaceName.toLowerCase();
+  if (/radmin|hamachi|openvpn|vpn|tap|wsl|hyper-v|virtual|default switch|bluetooth|loopback/.test(name)) return -1000;
+  let score = 0;
+  if (/wi-?fi|wlan|wireless|ethernet|^eth|^en/.test(name)) score += 100;
+  if (isPrivateIPv4(address.address)) score += 40;
+  if (address.address.startsWith("169.254.")) score -= 500;
+  return score;
+}
+
+function networkInterfaces() {
+  return Object.entries(os.networkInterfaces()).flatMap(([interfaceName, addresses]) => (addresses || [])
+    .filter((address) => address.family === "IPv4" && !address.internal && address.address !== "0.0.0.0" && !address.address.startsWith("169.254."))
+    .map((address) => ({ ...address, interfaceName, score: interfaceScore(interfaceName, address) })));
+}
+
+function selectAdvertisedInterface() {
+  const candidates = networkInterfaces();
+  if (process.env.EK_HOST) {
+    const overridden = candidates.find((candidate) => candidate.address === process.env.EK_HOST);
+    return overridden || { address: process.env.EK_HOST, netmask: "255.255.255.0", interfaceName: "EK_HOST override", score: 0 };
+  }
+  return candidates.filter((candidate) => candidate.score > -1000).sort((left, right) => right.score - left.score)[0]
+    || { address: "127.0.0.1", netmask: "255.0.0.0", interfaceName: "loopback", score: 0 };
+}
+
+const selectedInterface = selectAdvertisedInterface();
+const advertisedHost = selectedInterface.address;
 
 function ipv4Broadcast(address, netmask) {
   const addressParts = address.split(".").map(Number);
@@ -170,14 +228,8 @@ function ipv4Broadcast(address, netmask) {
 
 function discoveryTargets() {
   const targets = new Set(["255.255.255.255"]);
-  for (const interfaces of Object.values(os.networkInterfaces())) {
-    for (const address of interfaces || []) {
-      if (address.family !== "IPv4" || address.internal) continue;
-      if (address.address !== advertisedHost && process.env.EK_HOST) continue;
-      const broadcast = ipv4Broadcast(address.address, address.netmask);
-      if (broadcast) targets.add(broadcast);
-    }
-  }
+  const broadcast = ipv4Broadcast(selectedInterface.address, selectedInterface.netmask);
+  if (broadcast) targets.add(broadcast);
   return [...targets];
 }
 
@@ -187,7 +239,6 @@ function json(res, status, body) {
     "Content-Type": "application/json; charset=utf-8",
     "Content-Length": Buffer.byteLength(payload),
     "Cache-Control": "no-store",
-    "Access-Control-Allow-Origin": "*",
   });
   res.end(payload);
 }
@@ -214,6 +265,33 @@ function requestBody(req) {
   });
 }
 
+function stableJson(value) {
+  if (Array.isArray(value)) return `[${value.map((item) => stableJson(item)).join(",")}]`;
+  if (value && typeof value === "object") return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${stableJson(value[key])}`).join(",")}}`;
+  return JSON.stringify(value);
+}
+
+function signSignal(body) {
+  return crypto.sign(null, Buffer.from(stableJson(body)), privateKey).toString("base64");
+}
+
+function verifySignal(body) {
+  if (typeof body?.signature !== "string" || typeof body?.fromPeerPublicKey !== "string") return false;
+  try {
+    const unsignedBody = { ...body };
+    delete unsignedBody.signature;
+    const senderKey = crypto.createPublicKey({ key: Buffer.from(body.fromPeerPublicKey, "base64"), format: "der", type: "spki" });
+    return crypto.verify(null, Buffer.from(stableJson(unsignedBody)), senderKey, Buffer.from(body.signature, "base64"));
+  } catch {
+    return false;
+  }
+}
+
+function isLoopbackRequest(req) {
+  const address = req.socket.remoteAddress || "";
+  return address === "127.0.0.1" || address === "::1" || address === "::ffff:127.0.0.1";
+}
+
 function cleanPeers() {
   const now = Date.now();
   for (const [id, peer] of peers) {
@@ -231,6 +309,7 @@ function rememberPeer(peer, event = "peer-learned") {
     name: peer.name || peer.id,
     host: peer.host,
     port: Number(peer.port),
+    publicKey: peer.publicKey || peers.get(peer.id)?.publicKey || null,
     lastSeen: Date.now(),
   };
   if (!peers.has(nextPeer.id)) appendActivityLog(event, { peerId: nextPeer.id, peerName: nextPeer.name, host: nextPeer.host, port: nextPeer.port });
@@ -241,7 +320,7 @@ function publicPeers() {
   cleanPeers();
   return [
     { id: peerId, name: peerName, host: advertisedHost, port: HTTP_PORT, self: true, lastSeen: Date.now() },
-    ...Array.from(peers.values()).map((peer) => ({ ...peer, self: false })),
+    ...Array.from(peers.values()).map((peer) => ({ id: peer.id, name: peer.name, host: peer.host, port: peer.port, self: false, lastSeen: peer.lastSeen })),
   ];
 }
 
@@ -292,13 +371,16 @@ function getJson(host, port, pathname) {
 async function routeSignal(body, res) {
   const required = ["toPeerId", "fromPeerId", "sessionId", "type", "payload"];
   if (!required.every((key) => body && body[key])) return json(res, 400, { error: "Missing signal field" });
-  const routedBody = {
-    ...body,
+  const { signature: ignoredSignature, fromPeerPublicKey: ignoredPublicKey, ...browserBody } = body;
+  const unsignedBody = {
+    ...browserBody,
     fromPeerId: peerId,
     fromPeerName: peerName,
     fromPeerHost: advertisedHost,
     fromPeerPort: HTTP_PORT,
+    fromPeerPublicKey: publicKey,
   };
+  const routedBody = { ...unsignedBody, signature: signSignal(unsignedBody) };
   if (body.toPeerId === peerId) {
     enqueueSignal(routedBody);
     if (body.type !== "candidate") appendActivityLog("signal-received", { type: body.type, sessionId: body.sessionId, fromPeerId: peerId });
@@ -326,9 +408,21 @@ function serveStatic(req, res) {
   fs.createReadStream(filePath).pipe(res);
 }
 
+const LOCAL_ONLY_PATHS = new Set([
+  "/",
+  "/app.js",
+  "/api/peers",
+  "/api/profile",
+  "/api/logs",
+  "/api/connectivity-test",
+  "/api/signal",
+  "/api/signals",
+]);
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
   try {
+    if (LOCAL_ONLY_PATHS.has(url.pathname) && !isLoopbackRequest(req)) return json(res, 403, { error: "Cette ressource est disponible uniquement sur la machine locale." });
     if (req.method === "GET" && url.pathname === "/api/info") return json(res, 200, { id: peerId, name: peerName, host: advertisedHost, port: HTTP_PORT });
     if (req.method === "GET" && url.pathname === "/api/peers") return json(res, 200, { peers: publicPeers() });
     if (req.method === "POST" && url.pathname === "/api/profile") {
@@ -374,7 +468,20 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "POST" && url.pathname === "/internal/signal") {
       const body = await requestBody(req);
       if (body.toPeerId !== peerId) return json(res, 403, { error: "Wrong target" });
-      rememberPeer({ id: body.fromPeerId, name: body.fromPeerName, host: body.fromPeerHost, port: body.fromPeerPort }, "peer-learned-from-signal");
+      if (!verifySignal(body)) {
+        appendActivityLog("signal-rejected", { reason: "invalid-signature", fromPeerId: body.fromPeerId, sessionId: body.sessionId, type: body.type });
+        return json(res, 401, { error: "Signal signature invalid" });
+      }
+      const knownPeer = peers.get(body.fromPeerId);
+      if (knownPeer?.publicKey && knownPeer.publicKey !== body.fromPeerPublicKey) {
+        appendActivityLog("signal-rejected", { reason: "identity-key-mismatch", fromPeerId: body.fromPeerId, sessionId: body.sessionId, type: body.type });
+        return json(res, 403, { error: "Peer identity mismatch" });
+      }
+      if (!knownPeer && body.type !== "offer") {
+        appendActivityLog("signal-rejected", { reason: "unknown-peer", fromPeerId: body.fromPeerId, sessionId: body.sessionId, type: body.type });
+        return json(res, 403, { error: "Peer not discovered" });
+      }
+      rememberPeer({ id: body.fromPeerId, name: body.fromPeerName, host: body.fromPeerHost, port: body.fromPeerPort, publicKey: body.fromPeerPublicKey }, "peer-learned-from-signal");
       enqueueSignal(body);
       return json(res, 202, { delivered: "local" });
     }
@@ -395,8 +502,8 @@ discovery.on("message", (buffer, rinfo) => {
   try {
     const message = JSON.parse(buffer.toString("utf8"));
     if (message.kind !== "ecran-kongoss/peer" || message.id === peerId) return;
-    if (!message.host || !message.port) return;
-    rememberPeer({ id: message.id, name: message.name, host: message.host, port: message.port }, "peer-discovered");
+    if (!message.host || !message.port || !message.publicKey) return;
+    rememberPeer({ id: message.id, name: message.name, host: message.host, port: message.port, publicKey: message.publicKey }, "peer-discovered");
   } catch {
     // Ignore unrelated UDP traffic on the discovery port.
   }
@@ -406,7 +513,7 @@ discovery.bind(DISCOVERY_PORT, "0.0.0.0", () => {
 });
 
 function announce() {
-  const payload = Buffer.from(JSON.stringify({ kind: "ecran-kongoss/peer", id: peerId, name: peerName, host: advertisedHost, port: HTTP_PORT }));
+  const payload = Buffer.from(JSON.stringify({ kind: "ecran-kongoss/peer", id: peerId, name: peerName, host: advertisedHost, port: HTTP_PORT, publicKey }));
   for (const target of discoveryTargets()) discovery.send(payload, 0, payload.length, DISCOVERY_PORT, target);
   cleanPeers();
 }
@@ -415,6 +522,7 @@ server.listen(HTTP_PORT, "0.0.0.0", () => {
   console.log(`Écran-Kongoss PoC: http://${advertisedHost}:${HTTP_PORT}`);
   console.log(`Participant: ${peerName} (${peerId})`);
   cleanupActivityLogs();
+  appendActivityLog("network-interface-selected", { interfaceName: selectedInterface.interfaceName, host: advertisedHost, score: selectedInterface.score, override: Boolean(process.env.EK_HOST) });
   appendActivityLog("agent-started", { host: advertisedHost, port: HTTP_PORT, discoveryPort: DISCOVERY_PORT });
   announce();
   setInterval(announce, DISCOVERY_INTERVAL_MS);

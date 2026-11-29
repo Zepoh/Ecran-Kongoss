@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import dgram from "node:dgram";
+import fs from "node:fs";
 import http from "node:http";
+import os from "node:os";
+import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
@@ -8,6 +11,7 @@ const root = new URL("..", import.meta.url);
 const rootPath = fileURLToPath(root);
 const httpPort = 47990;
 const discoveryPort = 47991;
+const temporaryDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "ecran-kongoss-smoke-"));
 
 function request(port, pathname) {
   return new Promise((resolve, reject) => {
@@ -46,7 +50,7 @@ function waitForListening(child) {
 function sendDiscoveryAnnouncement() {
   return new Promise((resolve, reject) => {
     const socket = dgram.createSocket("udp4");
-    const payload = Buffer.from(JSON.stringify({ kind: "ecran-kongoss/peer", id: "smoke-peer", name: "Smoke-Peer", host: "127.0.0.1", port: 47992 }));
+    const payload = Buffer.from(JSON.stringify({ kind: "ecran-kongoss/peer", id: "smoke-peer", name: "Smoke-Peer", host: "127.0.0.1", port: 47992, publicKey: "smoke-public-key" }));
     socket.send(payload, discoveryPort, "127.0.0.1", (error) => {
       socket.close();
       if (error) reject(error); else resolve();
@@ -56,7 +60,7 @@ function sendDiscoveryAnnouncement() {
 
 const children = [spawn(process.execPath, [fileURLToPath(new URL("src/server.js", root))], {
   cwd: rootPath,
-  env: { ...process.env, EK_PORT: String(httpPort), EK_DISCOVERY_PORT: String(discoveryPort), EK_PEER_NAME: "Smoke-A" },
+  env: { ...process.env, EK_PORT: String(httpPort), EK_DISCOVERY_PORT: String(discoveryPort), EK_PROFILE_PATH: path.join(temporaryDirectory, "profile.json"), EK_IDENTITY_KEY_PATH: path.join(temporaryDirectory, "identity-key.json"), EK_PEER_NAME: "Smoke-A" },
   stdio: ["ignore", "pipe", "pipe"],
 })];
 
@@ -76,4 +80,5 @@ try {
   console.log("Smoke OK: serveur HTTP, découverte UDP et expiration vérifiés.");
 } finally {
   for (const child of children) child.kill();
+  fs.rmSync(temporaryDirectory, { recursive: true, force: true });
 }
