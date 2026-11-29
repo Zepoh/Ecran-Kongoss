@@ -14,6 +14,7 @@
 10. Les deux rôles enregistrent leurs activités dans les logs locaux, copiables depuis l’interface, et les événements de plus de 24 heures sont supprimés.
 11. Un récepteur peut renvoyer la réponse WebRTC après avoir reçu une offre, même si la dernière annonce UDP du participant émetteur a expiré.
 12. Un message relayé utilise l’identité réseau active de l’agent, même si la page du navigateur conserve une ancienne adresse.
+13. L’arrêt natif de la capture dans le navigateur retire la session de l’émetteur et du récepteur.
 
 ## Tests locaux reproductibles
 

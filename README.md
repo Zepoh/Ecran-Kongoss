@@ -49,6 +49,8 @@ Sur deux PC différents, lancer une instance par PC. Le port TCP `47890` et le p
 6. Vérifier que le récepteur affiche `Spectateur — vous recevez un écran`, l’image et les indicateurs de qualité.
 7. Arrêter la session avec le bouton `Arrêter`.
 
+L’arrêt peut aussi être effectué depuis la barre native du navigateur (`Arrêter le partage`). Dans ce cas, la piste vidéo est détectée comme terminée et la session est retirée automatiquement des deux interfaces.
+
 Le récepteur affiche le RTT, le débit entrant, les pertes de paquets, la résolution et les images perdues lorsque le navigateur fournit ces mesures. Ces informations servent au diagnostic ; elles ne constituent pas encore un benchmark réseau.
 
 ## Logs de diagnostic
