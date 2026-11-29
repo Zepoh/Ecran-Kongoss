@@ -75,3 +75,7 @@ Dans une session d’émission, l’interface affiche la source sélectionnée �
 6. Vérifier que l’image apparaît, sans audio, puis arrêter la session.
 
 Les critères et les limites sont détaillés dans `docs/test-plan.md`.
+
+## Après le PoC
+
+Le PoC est validé comme preuve fonctionnelle Windows–Windows, mais pas encore comme version distribuable sans assistance. Le [plan de sécurité](docs/security-plan.md), la [feuille de route](docs/roadmap.md) et la [décision de distribution](docs/decisions/0007-security-and-distribution.md) décrivent les étapes suivantes. Electron est une orientation d’expérimentation pour le paquet Windows ; le protocole LAN/WebRTC doit rester interopérable avec Linux.
