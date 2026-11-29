@@ -114,18 +114,39 @@ function validPeerName(value) {
   return typeof value === "string" && value.trim() ? value.trim().slice(0, 80) : null;
 }
 
-function readSavedPeerName(filePath) {
+function readSavedProfile(filePath) {
   try {
     const profile = JSON.parse(fs.readFileSync(filePath, "utf8"));
-    return validPeerName(profile.name);
+    return profile && typeof profile === "object" ? profile : {};
   } catch {
-    return null;
+    return {};
   }
 }
 
-function savePeerName(name) {
+function readSavedPeerName(filePath) {
+  return validPeerName(readSavedProfile(filePath).name);
+}
+
+function normalizeTrustedPeer(value) {
+  if (!value || typeof value !== "object") return null;
+  const id = typeof value.id === "string" ? value.id : null;
+  const name = validPeerName(value.name) || id;
+  const publicKey = typeof value.publicKey === "string" ? value.publicKey : null;
+  return id && publicKey ? { id, name, publicKey } : null;
+}
+
+function readSavedTrustedPeers(filePath) {
+  const trusted = readSavedProfile(filePath).trustedPeers;
+  return Array.isArray(trusted) ? trusted.map(normalizeTrustedPeer).filter(Boolean) : [];
+}
+
+function saveProfile(name, trustedPeerRecords = []) {
   fs.mkdirSync(path.dirname(profilePath), { recursive: true });
-  fs.writeFileSync(profilePath, `${JSON.stringify({ name }, null, 2)}\n`, "utf8");
+  fs.writeFileSync(profilePath, `${JSON.stringify({ name, trustedPeers: trustedPeerRecords }, null, 2)}\n`, "utf8");
+}
+
+function savePeerName(name) {
+  saveProfile(name, readSavedTrustedPeers(profilePath));
 }
 
 function loadSavedPeerName() {
@@ -183,6 +204,37 @@ const forceEnvironmentName = process.env.EK_FORCE_PEER_NAME === "1" || process.e
 let peerName = forceEnvironmentName
   ? peerNameFromEnvironment || savedPeerName || os.hostname()
   : savedPeerName || peerNameFromEnvironment || os.hostname();
+const trustedPeers = new Map(readSavedTrustedPeers(profilePath).map((peer) => [peer.id, peer]));
+
+function peerFingerprint(key) {
+  return crypto.createHash("sha256").update(key || "").digest("hex").slice(0, 16).match(/.{1,4}/g)?.join(":") || "inconnue";
+}
+
+function isPeerTrusted(peer) {
+  const trusted = peer && trustedPeers.get(peer.id);
+  return Boolean(trusted && trusted.publicKey === peer.publicKey);
+}
+
+function persistTrustedPeers() {
+  saveProfile(peerName, [...trustedPeers.values()]);
+}
+
+function authorizePeer(peer) {
+  if (!peer?.id || !peer.publicKey) return false;
+  trustedPeers.set(peer.id, { id: peer.id, name: peer.name || peer.id, publicKey: peer.publicKey });
+  persistTrustedPeers();
+  appendActivityLog("peer-authorized", { peerId: peer.id, peerName: peer.name, fingerprint: peerFingerprint(peer.publicKey) });
+  return true;
+}
+
+function revokePeer(peerIdToRevoke) {
+  const removed = trustedPeers.delete(peerIdToRevoke);
+  if (removed) {
+    persistTrustedPeers();
+    appendActivityLog("peer-revoked", { peerId: peerIdToRevoke });
+  }
+  return removed;
+}
 
 function isPrivateIPv4(address) {
   const parts = address.split(".").map(Number);
@@ -304,6 +356,12 @@ function cleanPeers() {
 
 function rememberPeer(peer, event = "peer-learned") {
   if (!peer?.id || peer.id === peerId || !peer.host || !peer.port) return;
+  const previous = peers.get(peer.id);
+  if (previous?.publicKey && peer.publicKey && previous.publicKey !== peer.publicKey) {
+    trustedPeers.delete(peer.id);
+    persistTrustedPeers();
+    appendActivityLog("peer-identity-changed", { peerId: peer.id, peerName: peer.name, fingerprint: peerFingerprint(peer.publicKey) });
+  }
   const nextPeer = {
     id: peer.id,
     name: peer.name || peer.id,
@@ -320,7 +378,16 @@ function publicPeers() {
   cleanPeers();
   return [
     { id: peerId, name: peerName, host: advertisedHost, port: HTTP_PORT, self: true, lastSeen: Date.now() },
-    ...Array.from(peers.values()).map((peer) => ({ id: peer.id, name: peer.name, host: peer.host, port: peer.port, self: false, lastSeen: peer.lastSeen })),
+    ...Array.from(peers.values()).map((peer) => ({
+      id: peer.id,
+      name: peer.name,
+      host: peer.host,
+      port: peer.port,
+      self: false,
+      trusted: isPeerTrusted(peer),
+      fingerprint: peerFingerprint(peer.publicKey),
+      lastSeen: peer.lastSeen,
+    })),
   ];
 }
 
@@ -388,6 +455,7 @@ async function routeSignal(body, res) {
   }
   const target = peers.get(body.toPeerId);
   if (!target) return json(res, 404, { error: "Peer not discovered" });
+  if (!isPeerTrusted(target)) return json(res, 403, { error: "Pair non autorisé. Autorisez d’abord ce participant." });
   try {
     await postJson(target.host, target.port, "/internal/signal", routedBody);
     if (body.type !== "candidate") appendActivityLog("signal-forwarded", { type: body.type, sessionId: body.sessionId, toPeerId: body.toPeerId });
@@ -415,6 +483,7 @@ const LOCAL_ONLY_PATHS = new Set([
   "/api/profile",
   "/api/logs",
   "/api/connectivity-test",
+  "/api/peer-trust",
   "/api/signal",
   "/api/signals",
 ]);
@@ -434,6 +503,17 @@ const server = http.createServer(async (req, res) => {
         appendActivityLog("profile-name-saved", { name: peerName });
       }
       return json(res, 200, { id: peerId, name: peerName });
+    }
+    if (req.method === "POST" && url.pathname === "/api/peer-trust") {
+      const body = await requestBody(req);
+      const target = peers.get(body.peerId);
+      if (!target) return json(res, 404, { error: "Participant non découvert actuellement." });
+      if (body.action === "revoke") {
+        revokePeer(target.id);
+        return json(res, 200, { trusted: false, peerId: target.id });
+      }
+      authorizePeer(target);
+      return json(res, 200, { trusted: true, peerId: target.id, fingerprint: peerFingerprint(target.publicKey) });
     }
     if (req.method === "POST" && url.pathname === "/api/logs") {
       const body = await requestBody(req);
@@ -473,13 +553,17 @@ const server = http.createServer(async (req, res) => {
         return json(res, 401, { error: "Signal signature invalid" });
       }
       const knownPeer = peers.get(body.fromPeerId);
+      if (!knownPeer) {
+        appendActivityLog("signal-rejected", { reason: "peer-not-discovered", fromPeerId: body.fromPeerId, sessionId: body.sessionId, type: body.type });
+        return json(res, 403, { error: "Peer not discovered" });
+      }
       if (knownPeer?.publicKey && knownPeer.publicKey !== body.fromPeerPublicKey) {
         appendActivityLog("signal-rejected", { reason: "identity-key-mismatch", fromPeerId: body.fromPeerId, sessionId: body.sessionId, type: body.type });
         return json(res, 403, { error: "Peer identity mismatch" });
       }
-      if (!knownPeer && body.type !== "offer") {
-        appendActivityLog("signal-rejected", { reason: "unknown-peer", fromPeerId: body.fromPeerId, sessionId: body.sessionId, type: body.type });
-        return json(res, 403, { error: "Peer not discovered" });
+      if (!isPeerTrusted(knownPeer)) {
+        appendActivityLog("signal-rejected", { reason: "untrusted-peer", fromPeerId: body.fromPeerId, sessionId: body.sessionId, type: body.type });
+        return json(res, 403, { error: "Peer not authorized" });
       }
       rememberPeer({ id: body.fromPeerId, name: body.fromPeerName, host: body.fromPeerHost, port: body.fromPeerPort, publicKey: body.fromPeerPublicKey }, "peer-learned-from-signal");
       enqueueSignal(body);

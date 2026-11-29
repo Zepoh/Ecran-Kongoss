@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
+import dgram from "node:dgram";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -70,6 +71,17 @@ function request(method, pathname, body) {
   });
 }
 
+function announceSignalPeer() {
+  return new Promise((resolve, reject) => {
+    const socket = dgram.createSocket("udp4");
+    const payload = Buffer.from(JSON.stringify({ kind: "ecran-kongoss/peer", id: "signal-peer", name: "Signal-Peer", host: "127.0.0.1", port: 47995, publicKey: signalPublicKey }));
+    socket.send(payload, discoveryPort, "127.0.0.1", (error) => {
+      socket.close();
+      if (error) reject(error); else resolve();
+    });
+  });
+}
+
 function waitForListening(child) {
   return new Promise((resolve, reject) => {
     let output = "";
@@ -108,6 +120,11 @@ try {
   await waitForListening(child);
   assert.equal((await request("GET", "/api/info")).body.name, "PC-B");
   const localInfo = (await request("GET", "/api/info")).body;
+  await announceSignalPeer();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  const authorization = await request("POST", "/api/peer-trust", { peerId: "signal-peer", action: "authorize" });
+  assert.equal(authorization.status, 200);
+  assert.equal(authorization.body.trusted, true);
   await request("POST", "/internal/signal", signedSignal({
     toPeerId: localInfo.id,
     fromPeerId: "signal-peer",
@@ -121,6 +138,7 @@ try {
   }));
   const learnedPeers = await request("GET", "/api/peers");
   assert.ok(learnedPeers.body.peers.some((peer) => peer.id === "signal-peer" && peer.host === "127.0.0.1"));
+  assert.equal(learnedPeers.body.peers.find((peer) => peer.id === "signal-peer")?.trusted, true);
   const rejectedSignal = await request("POST", "/internal/signal", {
     toPeerId: localInfo.id,
     fromPeerId: "signal-peer",
@@ -167,6 +185,7 @@ try {
   assert.equal(restartedInfo.name, "Benilde");
   assert.equal(restartedInfo.id, localInfo.id);
   assert.equal(JSON.parse(fs.readFileSync(profilePath, "utf8")).name, "Benilde");
+  assert.equal(JSON.parse(fs.readFileSync(profilePath, "utf8")).trustedPeers[0].id, "signal-peer");
   console.log("Profile and log retention OK: saved name wins and logs older than 24h are removed.");
 } finally {
   await stopServer(child);
