@@ -10,6 +10,7 @@ const copyLogsEl = document.querySelector("#copy-logs");
 const logsStatusEl = document.querySelector("#logs-status");
 const connections = new Map();
 const pendingCandidates = new Map();
+const pendingShares = new Map();
 const requests = new Map();
 const localShares = new Map();
 const peerNames = new Map();
@@ -70,6 +71,10 @@ function describeCaptureSource(stream) {
 
 function peerLabel(peerId) {
   return document.querySelector(`[data-peer-name="${CSS.escape(peerId)}"]`)?.textContent.trim() || peerNames.get(peerId) || peerId;
+}
+
+function isSharingTo(peerId) {
+  return pendingShares.has(peerId) || Array.from(localShares.values()).some((share) => share.peerId === peerId);
 }
 
 function setSessionState(sessionId, message, error = false) {
@@ -212,6 +217,7 @@ function addLocalShare(peerId, sessionId, stream, connection) {
   wrapper.querySelector("button").onclick = () => stopLocalShare(sessionId);
   streamsEl.append(wrapper);
   localShares.set(sessionId, { stream, connection, peerId });
+  pendingShares.delete(peerId);
   updateRole();
 }
 
@@ -225,8 +231,10 @@ function stopLocalShare(sessionId, reason = "user", notifyPeer = true) {
   share.connection.close();
   localShares.delete(sessionId);
   document.querySelector(`[data-local-stream="${CSS.escape(sessionId)}"]`)?.remove();
+  pendingShares.delete(share.peerId);
   if (!streamsEl.children.length) streamsSection.classList.add("hidden");
   updateRole();
+  refreshPeers();
   stoppingShares.delete(sessionId);
 }
 
@@ -269,6 +277,12 @@ function makeConnection(peerId, sessionId, role = "unknown") {
 
 async function startShare(peerId) {
   const sessionId = crypto.randomUUID();
+  if (isSharingTo(peerId)) {
+    setStatus(`Un partage est déjà actif vers ${peerLabel(peerId)}.`);
+    return;
+  }
+  pendingShares.set(peerId, sessionId);
+  refreshPeers();
   logActivity("share-requested", { role: "emitter", sessionId, peerId });
   try {
     const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
@@ -286,8 +300,11 @@ async function startShare(peerId) {
     await connection.setLocalDescription(offer);
     await signal(peerId, sessionId, "offer", connection.localDescription);
     addLocalShare(peerId, sessionId, stream, connection);
+    await refreshPeers();
     setStatus(`Demande envoyée à ${peerLabel(peerId)}. En attente de l’acceptation.`);
   } catch (error) {
+    pendingShares.delete(peerId);
+    await refreshPeers();
     logActivity("share-request-failed", { role: "emitter", sessionId, peerId, message: error.message || "Partage annulé" });
     setStatus(error.message || "Partage annulé", true);
   }
@@ -383,8 +400,12 @@ async function refreshPeers() {
     for (const peer of peers) {
       const row = document.createElement("div");
       row.className = "peer";
-      row.innerHTML = peer.self ? `<span data-peer-name="${escapeHtml(peer.id)}"><strong>${escapeHtml(peer.name)}</strong> (ce PC)</span><span class="muted">${escapeHtml(peer.host)}:${peer.port}</span>` : `<span data-peer-name="${escapeHtml(peer.id)}"><strong>${escapeHtml(peer.name)}</strong><br><span class="muted">${escapeHtml(peer.host)}:${peer.port}</span></span><button aria-label="Partager l’écran de ${escapeHtml(peer.name)}">Partager l’écran de ${escapeHtml(peer.name)}</button>`;
-      if (!peer.self) row.querySelector("button").onclick = () => startShare(peer.id);
+      const peerAction = isSharingTo(peer.id)
+        ? `<span class="share-active" role="status">↑ Partage actif vers ce PC</span>`
+        : `<button aria-label="Partager l’écran à ${escapeHtml(peer.name)}">Partager l’écran à ${escapeHtml(peer.name)}</button>`;
+      row.innerHTML = peer.self ? `<span data-peer-name="${escapeHtml(peer.id)}"><strong>${escapeHtml(peer.name)}</strong> (ce PC)</span><span class="muted">${escapeHtml(peer.host)}:${peer.port}</span>` : `<span data-peer-name="${escapeHtml(peer.id)}"><strong>${escapeHtml(peer.name)}</strong><br><span class="muted">${escapeHtml(peer.host)}:${peer.port}</span></span>${peerAction}`;
+      const shareButton = row.querySelector("button");
+      if (shareButton) shareButton.onclick = () => startShare(peer.id);
       peersEl.append(row);
     }
     if (peers.length === 1) setStatus("Aucun autre participant découvert sur le LAN.");
