@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -15,6 +16,21 @@ const temporaryDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "ecran-kongoss-
 const profilePath = path.join(temporaryDirectory, "profile.json");
 const logDirectory = path.join(temporaryDirectory, "logs");
 let forwardedSignal;
+const signalKeyPair = crypto.generateKeyPairSync("ed25519");
+const signalPublicKey = signalKeyPair.publicKey.export({ type: "spki", format: "der" }).toString("base64");
+
+function stableJson(value) {
+  if (Array.isArray(value)) return `[${value.map((item) => stableJson(item)).join(",")}]`;
+  if (value && typeof value === "object") return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${stableJson(value[key])}`).join(",")}}`;
+  return JSON.stringify(value);
+}
+
+function signedSignal(body) {
+  return {
+    ...body,
+    signature: crypto.sign(null, Buffer.from(stableJson(body)), signalKeyPair.privateKey).toString("base64"),
+  };
+}
 
 const captureServer = http.createServer((req, res) => {
   if (req.method === "GET" && req.url === "/api/info") {
@@ -92,18 +108,32 @@ try {
   await waitForListening(child);
   assert.equal((await request("GET", "/api/info")).body.name, "PC-B");
   const localInfo = (await request("GET", "/api/info")).body;
-  await request("POST", "/internal/signal", {
+  await request("POST", "/internal/signal", signedSignal({
     toPeerId: localInfo.id,
     fromPeerId: "signal-peer",
     fromPeerName: "Signal-Peer",
     fromPeerHost: "127.0.0.1",
     fromPeerPort: 47995,
+    fromPeerPublicKey: signalPublicKey,
     sessionId: "signal-test",
     type: "offer",
     payload: { type: "offer", sdp: "test" },
-  });
+  }));
   const learnedPeers = await request("GET", "/api/peers");
   assert.ok(learnedPeers.body.peers.some((peer) => peer.id === "signal-peer" && peer.host === "127.0.0.1"));
+  const rejectedSignal = await request("POST", "/internal/signal", {
+    toPeerId: localInfo.id,
+    fromPeerId: "signal-peer",
+    fromPeerName: "Signal-Peer",
+    fromPeerHost: "127.0.0.1",
+    fromPeerPort: 47995,
+    fromPeerPublicKey: signalPublicKey,
+    sessionId: "invalid-signature-test",
+    type: "candidate",
+    payload: { candidate: "invalid" },
+    signature: "invalid",
+  });
+  assert.equal(rejectedSignal.status, 401);
   const connectivity = await request("POST", "/api/connectivity-test", { peerId: "signal-peer" });
   assert.equal(connectivity.body.ok, true);
   assert.equal(connectivity.body.peer.id, "signal-peer");
@@ -133,7 +163,9 @@ try {
   await stopServer(child);
   child = startServer();
   await waitForListening(child);
-  assert.equal((await request("GET", "/api/info")).body.name, "Benilde");
+  const restartedInfo = (await request("GET", "/api/info")).body;
+  assert.equal(restartedInfo.name, "Benilde");
+  assert.equal(restartedInfo.id, localInfo.id);
   assert.equal(JSON.parse(fs.readFileSync(profilePath, "utf8")).name, "Benilde");
   console.log("Profile and log retention OK: saved name wins and logs older than 24h are removed.");
 } finally {

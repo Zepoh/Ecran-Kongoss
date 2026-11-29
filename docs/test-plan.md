@@ -17,6 +17,8 @@
 13. L’arrêt natif de la capture dans le navigateur retire la session de l’émetteur et du récepteur.
 14. Le test de connectivité d’un participant indique si son agent répond sur le canal TCP de contrôle et affiche la latence.
 15. Un double-clic sur un flux reçu active ou quitte le plein écran ; un bouton explicite offre la même action.
+16. Sans `EK_HOST`, l’agent sélectionne une interface Wi-Fi ou Ethernet active et n’annonce pas prioritairement une carte VPN ou virtuelle.
+17. Une identité d’installation reste stable après redémarrage et un message inter-agent signé avec une signature invalide est rejeté.
 
 ## Tests locaux reproductibles
 
@@ -84,3 +86,4 @@ Ces mesures ne sont pas déclarées réalisées tant qu’elles n’ont pas ét�
 - diagnostic UDP : l’envoi direct et le broadcast dirigé `172.21.253.127` atteignent le PC B, alors que le broadcast général `255.255.255.255` ne permet pas la découverte dans la topologie de partage de connexion ;
 - parcours WebRTC et matrice Windows/Linux : non exécutés dans cet environnement ;
 - deux instances locales sur le même port UDP : non retenues comme preuve de découverte inter-PC, car le rebouclage du broadcast et le partage du socket ne reproduisent pas fidèlement deux machines physiques sous Windows.
+- sélection automatique de l’interface et identité signée : vérifiées par `npm test` ; la sélection physique sur plusieurs cartes et le jumelage utilisateur restent à valider sur les PC réels.
