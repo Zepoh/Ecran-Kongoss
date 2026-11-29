@@ -273,6 +273,22 @@ function postJson(host, port, pathname, body) {
   });
 }
 
+function getJson(host, port, pathname) {
+  return new Promise((resolve, reject) => {
+    const request = http.get({ host, port, path: pathname, timeout: 2000 }, (response) => {
+      let data = "";
+      response.setEncoding("utf8");
+      response.on("data", (chunk) => { data += chunk; });
+      response.on("end", () => {
+        try { resolve({ statusCode: response.statusCode, body: data ? JSON.parse(data) : {} }); }
+        catch (error) { reject(error); }
+      });
+    });
+    request.on("timeout", () => request.destroy(new Error("Peer request timed out")));
+    request.on("error", reject);
+  });
+}
+
 async function routeSignal(body, res) {
   const required = ["toPeerId", "fromPeerId", "sessionId", "type", "payload"];
   if (!required.every((key) => body && body[key])) return json(res, 400, { error: "Missing signal field" });
@@ -330,6 +346,25 @@ const server = http.createServer(async (req, res) => {
       const event = typeof body.event === "string" ? body.event.trim().slice(0, 80) : "unknown-event";
       appendActivityLog(event || "unknown-event", body.details, "browser");
       return json(res, 202, { recorded: true });
+    }
+    if (req.method === "POST" && url.pathname === "/api/connectivity-test") {
+      const body = await requestBody(req);
+      const target = peers.get(body.peerId);
+      if (!target) return json(res, 200, { ok: false, error: "Participant non découvert actuellement." });
+      const startedAt = Date.now();
+      try {
+        const response = await getJson(target.host, target.port, "/api/info");
+        const latencyMs = Date.now() - startedAt;
+        const ok = response.statusCode >= 200 && response.statusCode < 300 && response.body?.id === target.id;
+        appendActivityLog("connectivity-test", { peerId: target.id, peerName: target.name, host: target.host, port: target.port, ok, latencyMs });
+        return json(res, 200, ok
+          ? { ok: true, latencyMs, peer: { id: response.body.id, name: response.body.name, host: response.body.host, port: response.body.port } }
+          : { ok: false, latencyMs, error: "Le service distant a répondu avec une identité différente." });
+      } catch (error) {
+        const latencyMs = Date.now() - startedAt;
+        appendActivityLog("connectivity-test", { peerId: target.id, peerName: target.name, host: target.host, port: target.port, ok: false, latencyMs, error: error.message });
+        return json(res, 200, { ok: false, latencyMs, error: error.message || "Participant inaccessible." });
+      }
     }
     if (req.method === "GET" && url.pathname === "/api/logs") {
       const entries = readRecentActivityLogs();
