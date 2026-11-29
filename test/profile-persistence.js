@@ -152,6 +152,20 @@ try {
     signature: "invalid",
   });
   assert.equal(rejectedSignal.status, 401);
+  const expiredSignalBody = {
+    toPeerId: localInfo.id,
+    fromPeerId: "signal-peer",
+    fromPeerName: "Signal-Peer",
+    fromPeerHost: "127.0.0.1",
+    fromPeerPort: 47995,
+    fromPeerPublicKey: signalPublicKey,
+    issuedAt: Date.now() - 31_000,
+    sessionId: "expired-signal-test",
+    type: "candidate",
+    payload: { candidate: "expired" },
+  };
+  const expiredSignal = await request("POST", "/internal/signal", signedSignal(expiredSignalBody));
+  assert.equal(expiredSignal.status, 408);
   const connectivity = await request("POST", "/api/connectivity-test", { peerId: "signal-peer" });
   assert.equal(connectivity.body.ok, true);
   assert.equal(connectivity.body.peer.id, "signal-peer");

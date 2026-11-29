@@ -33,6 +33,7 @@ const HTTP_PORT = Number(process.env.EK_PORT || 47890);
 const DISCOVERY_PORT = Number(process.env.EK_DISCOVERY_PORT || 47891);
 const DISCOVERY_INTERVAL_MS = 2000;
 const PEER_TTL_MS = 6500;
+const SIGNAL_TTL_MS = 30 * 1000;
 const peers = new Map();
 const signalQueues = [];
 
@@ -391,8 +392,14 @@ function publicPeers() {
   ];
 }
 
+function isFreshSignal(message) {
+  return Number.isFinite(Number(message?.issuedAt)) && Math.abs(Date.now() - Number(message.issuedAt)) <= SIGNAL_TTL_MS;
+}
+
 function enqueueSignal(message) {
+  if (!isFreshSignal(message)) return false;
   signalQueues.push({ ...message, queuedAt: Date.now() });
+  return true;
 }
 
 function postJson(host, port, pathname, body) {
@@ -441,6 +448,7 @@ async function routeSignal(body, res) {
   const { signature: ignoredSignature, fromPeerPublicKey: ignoredPublicKey, ...browserBody } = body;
   const unsignedBody = {
     ...browserBody,
+    issuedAt: Date.now(),
     fromPeerId: peerId,
     fromPeerName: peerName,
     fromPeerHost: advertisedHost,
@@ -552,6 +560,10 @@ const server = http.createServer(async (req, res) => {
         appendActivityLog("signal-rejected", { reason: "invalid-signature", fromPeerId: body.fromPeerId, sessionId: body.sessionId, type: body.type });
         return json(res, 401, { error: "Signal signature invalid" });
       }
+      if (!isFreshSignal(body)) {
+        appendActivityLog("signal-rejected", { reason: "expired-signal", fromPeerId: body.fromPeerId, sessionId: body.sessionId, type: body.type });
+        return json(res, 408, { error: "Signal expired" });
+      }
       const knownPeer = peers.get(body.fromPeerId);
       if (!knownPeer) {
         appendActivityLog("signal-rejected", { reason: "peer-not-discovered", fromPeerId: body.fromPeerId, sessionId: body.sessionId, type: body.type });
@@ -570,7 +582,12 @@ const server = http.createServer(async (req, res) => {
       return json(res, 202, { delivered: "local" });
     }
     if (req.method === "GET" && url.pathname === "/api/signals") {
-      const messages = signalQueues.splice(0, signalQueues.length).filter((message) => message.toPeerId === peerId);
+      const messages = signalQueues.splice(0, signalQueues.length).filter((message) => {
+        if (message.toPeerId !== peerId) return false;
+        if (isFreshSignal(message)) return true;
+        if (message.type !== "candidate") appendActivityLog("signal-expired", { sessionId: message.sessionId, type: message.type, fromPeerId: message.fromPeerId });
+        return false;
+      });
       return json(res, 200, { messages });
     }
     if (req.method === "GET") return serveStatic(req, res);

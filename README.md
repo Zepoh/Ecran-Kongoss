@@ -76,6 +76,8 @@ L’installateur de la branche d’intégration contient désormais les règles 
 
 Avant un partage entre deux installations, chaque PC doit aussi afficher l’autre dans « Participants découverts sur le LAN » puis l’autoriser. L’autorisation est mémorisée avec la clé publique du pair ; elle peut être révoquée et un changement de clé invalide l’autorisation.
 
+Les messages de session portent un horodatage vérifié et expirent après 30 secondes afin de limiter la réutilisation d’une ancienne signalisation.
+
 ## Logs de diagnostic
 
 Chaque PC conserve localement les activités de son navigateur et de son agent, qu’il soit émetteur ou récepteur. Les événements de partage, de découverte, de signalisation, d’ICE/WebRTC, de lecture vidéo et de qualité de connexion sont enregistrés au format JSONL.
