@@ -6,6 +6,8 @@ const requestsSection = document.querySelector("#requests-section");
 const streamsEl = document.querySelector("#streams");
 const streamsSection = document.querySelector("#streams-section");
 const roleEl = document.querySelector("#role");
+const copyLogsEl = document.querySelector("#copy-logs");
+const logsStatusEl = document.querySelector("#logs-status");
 const connections = new Map();
 const pendingCandidates = new Map();
 const requests = new Map();
@@ -13,6 +15,7 @@ const localShares = new Map();
 const peerNames = new Map();
 const qualityMonitors = new Map();
 let identity;
+let peerListSignature = "";
 
 const escapeHtml = (value) => String(value).replace(/[&<>'"]/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" }[character]));
 
@@ -21,6 +24,16 @@ async function api(path, options) {
   const body = await response.json();
   if (!response.ok) throw new Error(body.error || `HTTP ${response.status}`);
   return body;
+}
+
+function logActivity(event, details = {}) {
+  if (!identity) return;
+  fetch("/api/logs", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    keepalive: true,
+    body: JSON.stringify({ event, details }),
+  }).catch(() => {});
 }
 
 function setStatus(message, error = false) {
@@ -36,6 +49,7 @@ function updateRole() {
 }
 
 function signal(toPeerId, sessionId, type, payload) {
+  if (type !== "candidate") logActivity("signal-sent", { type, sessionId, toPeerId });
   return api("/api/signal", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ toPeerId, fromPeerId: identity.id, fromPeerName: identity.name, sessionId, type, payload }) });
 }
 
@@ -66,6 +80,7 @@ function formatBitrate(bitsPerSecond) {
 function startQualityMonitor(sessionId, connection) {
   let previous;
   let stopped = false;
+  let lastLoggedAt = 0;
 
   const poll = async () => {
     if (stopped) return;
@@ -95,6 +110,21 @@ function startQualityMonitor(sessionId, connection) {
         const dropped = inbound.framesDropped != null ? ` · images perdues ${inbound.framesDropped}` : "";
         const warning = packetTotal >= 20 && (lostDelta / packetTotal) >= 0.05;
         setQualityState(sessionId, `Qualité réseau : RTT ${rtt} · débit entrant ${bitrate} · pertes ${loss}${size}${dropped}`, warning);
+        if (now - lastLoggedAt >= 10000) {
+          logActivity("connection-quality", {
+            role: "receiver",
+            sessionId,
+            connectionState: connection.connectionState,
+            iceConnectionState: connection.iceConnectionState,
+            rttMs: selectedPair?.currentRoundTripTime != null ? Math.round(selectedPair.currentRoundTripTime * 1000) : null,
+            bitrateBitsPerSecond: elapsedSeconds > 0 ? Math.round((bytesDelta * 8) / elapsedSeconds) : null,
+            lossPercent: packetTotal > 0 ? Number(((lostDelta / packetTotal) * 100).toFixed(2)) : null,
+            width: inbound.frameWidth || null,
+            height: inbound.frameHeight || null,
+            framesDropped: inbound.framesDropped ?? null,
+          });
+          lastLoggedAt = now;
+        }
         previous = { time: now, bytesReceived: inbound.bytesReceived || 0, packetsLost: inbound.packetsLost || 0, packetsReceived: inbound.packetsReceived || 0 };
       }
     } catch {
@@ -124,16 +154,21 @@ function addStream(peerId, sessionId, stream) {
   video.onloadedmetadata = () => setSessionState(sessionId, `Flux reçu (${video.videoWidth}×${video.videoHeight}) — démarrage de la lecture…`);
   video.onplaying = () => {
     setSessionState(sessionId, `Image visible (${video.videoWidth}×${video.videoHeight}) — ${peerLabel(peerId)} confirme la lecture.`);
+    logActivity("first-frame-rendered", { role: "receiver", sessionId, peerId, width: video.videoWidth, height: video.videoHeight });
     if (!receiverConfirmed) {
       receiverConfirmed = true;
       signal(peerId, sessionId, "stream-started", { startedAt: Date.now() }).catch((error) => setStatus(error.message, true));
     }
   };
-  video.onerror = () => setSessionState(sessionId, "Erreur de lecture du flux vidéo.", true);
+  video.onerror = () => {
+    setSessionState(sessionId, "Erreur de lecture du flux vidéo.", true);
+    logActivity("video-playback-error", { role: "receiver", sessionId, peerId });
+  };
   video.srcObject = stream;
   video.play().catch((error) => setSessionState(sessionId, `Lecture vidéo bloquée : ${error.message}`, true));
   startQualityMonitor(sessionId, connections.get(sessionId));
   wrapper.querySelector("button").onclick = () => {
+    logActivity("share-stopped", { role: "receiver", sessionId, peerId, reason: "user" });
     stopQualityMonitor(sessionId);
     connections.get(sessionId)?.close();
     connections.delete(sessionId);
@@ -153,13 +188,14 @@ function addLocalShare(peerId, sessionId, stream, connection) {
   wrapper.innerHTML = `<span>Partage actif vers <strong>${escapeHtml(peerLabel(peerId))}</strong><div class="stream-state" data-session-state="${escapeHtml(sessionId)}">Connexion en cours — attente de l’acceptation.</div></span><button class="danger">Arrêter</button>`;
   wrapper.querySelector("button").onclick = () => stopLocalShare(sessionId);
   streamsEl.append(wrapper);
-  localShares.set(sessionId, { stream, connection });
+  localShares.set(sessionId, { stream, connection, peerId });
   updateRole();
 }
 
 function stopLocalShare(sessionId) {
   const share = localShares.get(sessionId);
   if (!share) return;
+  logActivity("share-stopped", { role: "emitter", sessionId, peerId: share.peerId, reason: "user" });
   share.stream.getTracks().forEach((track) => track.stop());
   share.connection.close();
   localShares.delete(sessionId);
@@ -168,18 +204,22 @@ function stopLocalShare(sessionId) {
   updateRole();
 }
 
-function makeConnection(peerId, sessionId) {
+function makeConnection(peerId, sessionId, role = "unknown") {
   const connection = new RTCPeerConnection({ iceServers: [] });
   connections.set(sessionId, connection);
   if (!pendingCandidates.has(sessionId)) pendingCandidates.set(sessionId, []);
   connection.onicecandidate = ({ candidate }) => { if (candidate) signal(peerId, sessionId, "candidate", candidate.toJSON()).catch((error) => setStatus(error.message, true)); };
   connection.oniceconnectionstatechange = () => {
+    logActivity("ice-state-changed", { role, sessionId, peerId, state: connection.iceConnectionState });
     if (connection.iceConnectionState === "failed") {
       setSessionState(sessionId, "Échec ICE : le navigateur ne peut pas ouvrir le canal vidéo.", true);
       setQualityState(sessionId, "Qualité réseau : connexion ICE échouée.", true);
     }
   };
-  connection.onicecandidateerror = ({ errorText }) => setStatus(`Erreur ICE : ${errorText || "candidat réseau indisponible"}`, true);
+  connection.onicecandidateerror = ({ errorText }) => {
+    setStatus(`Erreur ICE : ${errorText || "candidat réseau indisponible"}`, true);
+    logActivity("ice-candidate-error", { role, sessionId, peerId, message: errorText || "candidat réseau indisponible" });
+  };
   connection.onconnectionstatechange = () => {
     const stateMessages = {
       connected: "Connexion établie — attente de la confirmation de l’image.",
@@ -189,6 +229,7 @@ function makeConnection(peerId, sessionId) {
       closed: "Session fermée.",
     };
     setSessionState(sessionId, stateMessages[connection.connectionState] || connection.connectionState, connection.connectionState === "failed");
+    logActivity("connection-state-changed", { role, sessionId, peerId, state: connection.connectionState });
     if (["failed", "closed"].includes(connection.connectionState)) {
       setQualityState(sessionId, "Qualité réseau : session terminée.", true);
       stopQualityMonitor(sessionId);
@@ -201,10 +242,15 @@ function makeConnection(peerId, sessionId) {
 
 async function startShare(peerId) {
   const sessionId = crypto.randomUUID();
+  logActivity("share-requested", { role: "emitter", sessionId, peerId });
   try {
     const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
-    const connection = makeConnection(peerId, sessionId);
-    for (const track of stream.getVideoTracks()) track.addEventListener("ended", () => connection.close(), { once: true });
+    logActivity("screen-capture-started", { role: "emitter", sessionId, peerId });
+    const connection = makeConnection(peerId, sessionId, "emitter");
+    for (const track of stream.getVideoTracks()) track.addEventListener("ended", () => {
+      logActivity("screen-capture-ended", { role: "emitter", sessionId, peerId });
+      connection.close();
+    }, { once: true });
     stream.getTracks().forEach((track) => connection.addTrack(track, stream));
     const offer = await connection.createOffer();
     await connection.setLocalDescription(offer);
@@ -212,6 +258,7 @@ async function startShare(peerId) {
     addLocalShare(peerId, sessionId, stream, connection);
     setStatus(`Demande envoyée à ${peerLabel(peerId)}. En attente de l’acceptation.`);
   } catch (error) {
+    logActivity("share-request-failed", { role: "emitter", sessionId, peerId, message: error.message || "Partage annulé" });
     setStatus(error.message || "Partage annulé", true);
   }
 }
@@ -224,7 +271,11 @@ function renderRequests() {
     row.className = "request";
     row.innerHTML = `<span><strong>${escapeHtml(peerLabel(request.fromPeerId))}</strong> souhaite partager un écran.</span><span class="row"><button>Accepter</button><button class="secondary">Refuser</button></span>`;
     row.querySelector("button").onclick = () => acceptRequest(sessionId, request);
-    row.querySelector("button.secondary").onclick = () => { requests.delete(sessionId); renderRequests(); };
+    row.querySelector("button.secondary").onclick = () => {
+      logActivity("share-request-rejected", { role: "receiver", sessionId, peerId: request.fromPeerId });
+      requests.delete(sessionId);
+      renderRequests();
+    };
     requestsEl.append(row);
   }
 }
@@ -232,8 +283,9 @@ function renderRequests() {
 async function acceptRequest(sessionId, request) {
   requests.delete(sessionId);
   renderRequests();
+  logActivity("share-request-accepted", { role: "receiver", sessionId, peerId: request.fromPeerId });
   try {
-    const connection = makeConnection(request.fromPeerId, sessionId);
+    const connection = makeConnection(request.fromPeerId, sessionId, "receiver");
     await connection.setRemoteDescription(request.payload);
     for (const candidate of pendingCandidates.get(sessionId) || []) await connection.addIceCandidate(candidate);
     const answer = await connection.createAnswer();
@@ -241,6 +293,7 @@ async function acceptRequest(sessionId, request) {
     await signal(request.fromPeerId, sessionId, "answer", connection.localDescription);
     setStatus(`Consultation de ${peerLabel(request.fromPeerId)} en cours.`);
   } catch (error) {
+    logActivity("share-accept-failed", { role: "receiver", sessionId, peerId: request.fromPeerId, message: error.message });
     setStatus(error.message, true);
   }
 }
@@ -250,6 +303,7 @@ async function handleSignal(message) {
   if (message.type === "offer") {
     if (!pendingCandidates.has(message.sessionId)) pendingCandidates.set(message.sessionId, []);
     requests.set(message.sessionId, message);
+    logActivity("share-request-received", { role: "receiver", sessionId: message.sessionId, peerId: message.fromPeerId });
     renderRequests();
     return;
   }
@@ -287,6 +341,11 @@ async function refreshPeers() {
   try {
     const { peers } = await api("/api/peers");
     for (const peer of peers) peerNames.set(peer.id, peer.name);
+    const nextSignature = peers.map((peer) => `${peer.id}:${peer.name}:${peer.host}:${peer.port}`).sort().join("|");
+    if (nextSignature !== peerListSignature) {
+      peerListSignature = nextSignature;
+      logActivity("peer-list-changed", { count: peers.length - 1, peers: peers.filter((peer) => !peer.self).map((peer) => `${peer.name}@${peer.host}:${peer.port}`).join(", ") });
+    }
     peersEl.innerHTML = "";
     for (const peer of peers) {
       const row = document.createElement("div");
@@ -306,14 +365,42 @@ async function saveName() {
   try {
     identity = await api("/api/profile", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: nameEl.value }) });
     nameEl.value = identity.name;
+    logActivity("profile-name-saved", { name: identity.name });
     setStatus("Nom enregistré. Les participants seront mis à jour.");
   } catch (error) { setStatus(error.message, true); }
 }
 
 document.querySelector("#save-name").onclick = saveName;
 
+async function copyLogs() {
+  try {
+    const result = await api("/api/logs");
+    if (!result.text) {
+      logsStatusEl.textContent = "Aucun log disponible.";
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(result.text);
+    } catch {
+      const textarea = document.createElement("textarea");
+      textarea.value = result.text;
+      document.body.append(textarea);
+      textarea.select();
+      document.execCommand("copy");
+      textarea.remove();
+    }
+    logsStatusEl.textContent = `${result.count} événement(s) copié(s) — conservation 24 h.`;
+    logActivity("logs-copied", { count: result.count });
+  } catch (error) {
+    logsStatusEl.textContent = `Copie impossible : ${error.message}`;
+  }
+}
+
+copyLogsEl.onclick = copyLogs;
+
 async function init() {
   identity = await api("/api/info");
+  logActivity("browser-ready", { host: identity.host, port: identity.port });
   nameEl.value = identity.name;
   await refreshPeers();
   setInterval(refreshPeers, 2000);

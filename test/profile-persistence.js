@@ -13,6 +13,7 @@ const httpPort = 47993;
 const discoveryPort = 47994;
 const temporaryDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "ecran-kongoss-profile-"));
 const profilePath = path.join(temporaryDirectory, "profile.json");
+const logDirectory = path.join(temporaryDirectory, "logs");
 
 function request(method, pathname, body) {
   return new Promise((resolve, reject) => {
@@ -55,7 +56,7 @@ function waitForListening(child) {
 }
 
 function startServer() {
-  const env = { ...process.env, EK_PORT: String(httpPort), EK_DISCOVERY_PORT: String(discoveryPort), EK_PROFILE_PATH: profilePath, EK_PEER_NAME: "PC-B" };
+  const env = { ...process.env, EK_PORT: String(httpPort), EK_DISCOVERY_PORT: String(discoveryPort), EK_PROFILE_PATH: profilePath, EK_LOG_DIR: logDirectory, EK_PEER_NAME: "PC-B" };
   delete env.EK_FORCE_PEER_NAME;
   return spawn(process.execPath, [serverPath], { cwd: rootPath, env, stdio: ["ignore", "pipe", "pipe"] });
 }
@@ -75,12 +76,19 @@ try {
   assert.equal((await request("GET", "/api/info")).body.name, "PC-B");
   const saved = await request("POST", "/api/profile", { name: "Benilde" });
   assert.equal(saved.body.name, "Benilde");
+  await request("POST", "/api/logs", { event: "profile-test-event", details: { role: "receiver" } });
+  fs.mkdirSync(logDirectory, { recursive: true });
+  const oldLogPath = path.join(logDirectory, "activity-2000-01-01-00.jsonl");
+  fs.writeFileSync(oldLogPath, `${JSON.stringify({ timestamp: "2000-01-01T00:00:00.000Z", event: "old-event" })}\n`, "utf8");
+  const logs = await request("GET", "/api/logs");
+  assert.match(logs.body.text, /profile-test-event/);
+  assert.ok(!fs.existsSync(oldLogPath), "old logs should be deleted automatically");
   await stopServer(child);
   child = startServer();
   await waitForListening(child);
   assert.equal((await request("GET", "/api/info")).body.name, "Benilde");
   assert.equal(JSON.parse(fs.readFileSync(profilePath, "utf8")).name, "Benilde");
-  console.log("Profile persistence OK: saved name wins over test environment name.");
+  console.log("Profile and log retention OK: saved name wins and logs older than 24h are removed.");
 } finally {
   await stopServer(child);
   fs.rmSync(temporaryDirectory, { recursive: true, force: true });

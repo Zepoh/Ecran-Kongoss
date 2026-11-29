@@ -18,6 +18,7 @@
       .role { display: inline-block; margin: 0 0 12px; padding: 6px 10px; border-radius: 999px; background: #e8edf2; color: #334454; font-weight: 600; }
       .stream-state { color: #536271; font-size: .92rem; margin: 4px 0 8px; } .stream-state.error { color: #b3261e; }
       .quality { color: #536271; font-size: .86rem; margin: 4px 0 8px; } .quality.warning { color: #9a5b00; }
+      .logs { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
       .hidden { display: none; } .error { color: #b3261e; }
     </style>
   </head>
@@ -31,6 +32,10 @@
         <label for="name">Nom visible</label>
         <input id="name" maxlength="80" />
         <button id="save-name" class="secondary">Enregistrer</button>
+      </div>
+      <div class="logs">
+        <button id="copy-logs" class="secondary">Copier les logs des dernières 24 h</button>
+        <span id="logs-status" class="muted">Les logs restent sur ce PC et sont supprimés après 24 h.</span>
       </div>
     </header>
 

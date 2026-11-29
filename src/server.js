@@ -18,6 +18,17 @@ function defaultProfilePath() {
 
 const profilePath = process.env.EK_PROFILE_PATH || defaultProfilePath();
 const legacyProfilePath = path.join(__dirname, "..", "work", "profile.json");
+
+function defaultLogDirectory() {
+  const stateDirectory = process.platform === "win32"
+    ? process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local")
+    : process.env.XDG_STATE_HOME || path.join(os.homedir(), ".local", "state");
+  return path.join(stateDirectory, "Ecran-Kongoss", "logs");
+}
+
+const logDirectory = process.env.EK_LOG_DIR || defaultLogDirectory();
+const LOG_RETENTION_MS = 24 * 60 * 60 * 1000;
+const LOG_CLEANUP_INTERVAL_MS = 15 * 60 * 1000;
 const HTTP_PORT = Number(process.env.EK_PORT || 47890);
 const DISCOVERY_PORT = Number(process.env.EK_DISCOVERY_PORT || 47891);
 const DISCOVERY_INTERVAL_MS = 2000;
@@ -25,6 +36,80 @@ const PEER_TTL_MS = 6500;
 const peerId = process.env.EK_PEER_ID || crypto.randomUUID();
 const peers = new Map();
 const signalQueues = [];
+
+function safeLogDetails(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const details = {};
+  for (const [key, item] of Object.entries(value).slice(0, 30)) {
+    if (!/^[a-zA-Z0-9_.-]{1,50}$/.test(key)) continue;
+    if (["string", "number", "boolean"].includes(typeof item) || item === null) details[key] = typeof item === "string" ? item.slice(0, 500) : item;
+  }
+  return details;
+}
+
+function logFilePath(timestamp = new Date()) {
+  const hour = timestamp.toISOString().slice(0, 13).replace("T", "-");
+  return path.join(logDirectory, `activity-${hour}.jsonl`);
+}
+
+function appendActivityLog(event, details = {}, source = "agent") {
+  try {
+    const timestamp = new Date();
+    fs.mkdirSync(logDirectory, { recursive: true });
+    fs.appendFileSync(logFilePath(timestamp), `${JSON.stringify({
+      timestamp: timestamp.toISOString(),
+      source,
+      event,
+      peerId,
+      peerName,
+      details: safeLogDetails(details),
+    })}\n`, "utf8");
+  } catch (error) {
+    console.error(`[logs] ${error.message}`);
+  }
+}
+
+function cleanupActivityLogs() {
+  try {
+    if (!fs.existsSync(logDirectory)) return;
+    const cutoff = Date.now() - LOG_RETENTION_MS;
+    for (const filename of fs.readdirSync(logDirectory)) {
+      if (!/^activity-\d{4}-\d{2}-\d{2}-\d{2}\.jsonl$/.test(filename)) continue;
+      const filePath = path.join(logDirectory, filename);
+      const lines = fs.readFileSync(filePath, "utf8").split("\n").filter(Boolean);
+      const recentLines = lines.filter((line) => {
+        try { return Date.parse(JSON.parse(line).timestamp) >= cutoff; } catch { return false; }
+      });
+      if (recentLines.length) fs.writeFileSync(filePath, `${recentLines.join("\n")}\n`, "utf8");
+      else fs.unlinkSync(filePath);
+    }
+  } catch (error) {
+    console.error(`[logs] nettoyage impossible : ${error.message}`);
+  }
+}
+
+function readRecentActivityLogs() {
+  cleanupActivityLogs();
+  const cutoff = Date.now() - LOG_RETENTION_MS;
+  const entries = [];
+  try {
+    if (!fs.existsSync(logDirectory)) return entries;
+    for (const filename of fs.readdirSync(logDirectory)) {
+      if (!/^activity-\d{4}-\d{2}-\d{2}-\d{2}\.jsonl$/.test(filename)) continue;
+      for (const line of fs.readFileSync(path.join(logDirectory, filename), "utf8").split("\n").filter(Boolean)) {
+        try {
+          const entry = JSON.parse(line);
+          if (Date.parse(entry.timestamp) >= cutoff) entries.push(entry);
+        } catch {
+          // Ignore a partial or corrupted line while exporting diagnostics.
+        }
+      }
+    }
+  } catch (error) {
+    console.error(`[logs] lecture impossible : ${error.message}`);
+  }
+  return entries.sort((left, right) => Date.parse(left.timestamp) - Date.parse(right.timestamp));
+}
 
 function validPeerName(value) {
   return typeof value === "string" && value.trim() ? value.trim().slice(0, 80) : null;
@@ -132,7 +217,10 @@ function requestBody(req) {
 function cleanPeers() {
   const now = Date.now();
   for (const [id, peer] of peers) {
-    if (now - peer.lastSeen > PEER_TTL_MS) peers.delete(id);
+    if (now - peer.lastSeen > PEER_TTL_MS) {
+      peers.delete(id);
+      appendActivityLog("peer-expired", { peerId: id, peerName: peer.name, host: peer.host, port: peer.port });
+    }
   }
 }
 
@@ -177,14 +265,17 @@ async function routeSignal(body, res) {
   if (!required.every((key) => body && body[key])) return json(res, 400, { error: "Missing signal field" });
   if (body.toPeerId === peerId) {
     enqueueSignal(body);
+    if (body.type !== "candidate") appendActivityLog("signal-received", { type: body.type, sessionId: body.sessionId, fromPeerId: body.fromPeerId });
     return json(res, 202, { delivered: "local" });
   }
   const target = peers.get(body.toPeerId);
   if (!target) return json(res, 404, { error: "Peer not discovered" });
   try {
     await postJson(target.host, target.port, "/internal/signal", body);
+    if (body.type !== "candidate") appendActivityLog("signal-forwarded", { type: body.type, sessionId: body.sessionId, toPeerId: body.toPeerId });
     return json(res, 202, { delivered: "remote" });
   } catch {
+    appendActivityLog("signal-delivery-failed", { type: body.type, sessionId: body.sessionId, toPeerId: body.toPeerId });
     return json(res, 502, { error: "Peer unavailable" });
   }
 }
@@ -210,8 +301,19 @@ const server = http.createServer(async (req, res) => {
       if (nextName) {
         peerName = nextName;
         savePeerName(peerName);
+        appendActivityLog("profile-name-saved", { name: peerName });
       }
       return json(res, 200, { id: peerId, name: peerName });
+    }
+    if (req.method === "POST" && url.pathname === "/api/logs") {
+      const body = await requestBody(req);
+      const event = typeof body.event === "string" ? body.event.trim().slice(0, 80) : "unknown-event";
+      appendActivityLog(event || "unknown-event", body.details, "browser");
+      return json(res, 202, { recorded: true });
+    }
+    if (req.method === "GET" && url.pathname === "/api/logs") {
+      const entries = readRecentActivityLogs();
+      return json(res, 200, { text: entries.map((entry) => JSON.stringify(entry)).join("\n"), count: entries.length, retentionHours: 24 });
     }
     if (req.method === "POST" && url.pathname === "/api/signal") return routeSignal(await requestBody(req), res);
     if (req.method === "POST" && url.pathname === "/internal/signal") {
@@ -238,7 +340,9 @@ discovery.on("message", (buffer, rinfo) => {
     const message = JSON.parse(buffer.toString("utf8"));
     if (message.kind !== "ecran-kongoss/peer" || message.id === peerId) return;
     if (!message.host || !message.port) return;
-    peers.set(message.id, { id: message.id, name: message.name || message.id, host: message.host, port: Number(message.port), lastSeen: Date.now() });
+    const nextPeer = { id: message.id, name: message.name || message.id, host: message.host, port: Number(message.port), lastSeen: Date.now() };
+    if (!peers.has(message.id)) appendActivityLog("peer-discovered", { peerId: nextPeer.id, peerName: nextPeer.name, host: nextPeer.host, port: nextPeer.port });
+    peers.set(message.id, nextPeer);
   } catch {
     // Ignore unrelated UDP traffic on the discovery port.
   }
@@ -256,11 +360,15 @@ function announce() {
 server.listen(HTTP_PORT, "0.0.0.0", () => {
   console.log(`Écran-Kongoss PoC: http://${advertisedHost}:${HTTP_PORT}`);
   console.log(`Participant: ${peerName} (${peerId})`);
+  cleanupActivityLogs();
+  appendActivityLog("agent-started", { host: advertisedHost, port: HTTP_PORT, discoveryPort: DISCOVERY_PORT });
   announce();
   setInterval(announce, DISCOVERY_INTERVAL_MS);
+  setInterval(cleanupActivityLogs, LOG_CLEANUP_INTERVAL_MS);
 });
 
 function shutdown() {
+  appendActivityLog("agent-stopping");
   discovery.close();
   server.close(() => process.exit(0));
 }

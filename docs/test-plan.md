@@ -11,6 +11,7 @@
 7. Le nom visible enregistré reste identique après rechargement de la page, redémarrage de l’agent et mise à jour du dépôt.
 8. L’émetteur affiche la confirmation que le spectateur reçoit la première image ; le spectateur affiche l’état de lecture du flux.
 9. Le spectateur affiche les indicateurs de qualité de la session : RTT, débit entrant, pertes de paquets, résolution et images perdues lorsque le navigateur les fournit.
+10. Les deux rôles enregistrent leurs activités dans les logs locaux, copiables depuis l’interface, et les événements de plus de 24 heures sont supprimés.
 
 ## Tests locaux reproductibles
 
@@ -63,6 +64,7 @@ Les parcours Linux restent à exécuter après la première validation Windows�
 - consommation CPU et débit réseau ;
 - comportement avec pare-feu Windows et profils Wi-Fi différents.
 - corréler une interruption du flux avec les indicateurs affichés côté spectateur ; ces indicateurs sont diagnostiques et ne constituent pas encore un benchmark réseau.
+- copier les logs de l’émetteur et du récepteur après une interruption, puis comparer le même identifiant de session.
 
 Ces mesures ne sont pas déclarées réalisées tant qu’elles n’ont pas été exécutées et consignées.
 

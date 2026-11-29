@@ -39,6 +39,26 @@ La découverte LAN représentative doit être vérifiée sur deux PC distincts. 
 
 Sur deux PC différents, lancer une instance par PC. Le port TCP `47890` et le port UDP `47891` doivent être autorisés sur le réseau privé. Si le nom ou l’adresse annoncée ne sont pas corrects, définir `EK_PEER_NAME` et `EK_HOST`.
 
+## Utiliser Écran-Kongoss
+
+1. Démarrer l’agent sur les deux PC et ouvrir `http://localhost:47890` dans un navigateur.
+2. Donner à chaque PC un nom distinct dans `Nom visible`, puis cliquer sur `Enregistrer`.
+3. Attendre que les deux PC apparaissent dans `Participants découverts sur le LAN`.
+4. Sur le PC émetteur, cliquer sur `Partager l’écran de …` et choisir un écran ou une fenêtre.
+5. Sur le PC récepteur, accepter la demande.
+6. Vérifier que le récepteur affiche `Spectateur — vous recevez un écran`, l’image et les indicateurs de qualité.
+7. Arrêter la session avec le bouton `Arrêter`.
+
+Le récepteur affiche le RTT, le débit entrant, les pertes de paquets, la résolution et les images perdues lorsque le navigateur fournit ces mesures. Ces informations servent au diagnostic ; elles ne constituent pas encore un benchmark réseau.
+
+## Logs de diagnostic
+
+Chaque PC conserve localement les activités de son navigateur et de son agent, qu’il soit émetteur ou récepteur. Les événements de partage, de découverte, de signalisation, d’ICE/WebRTC, de lecture vidéo et de qualité de connexion sont enregistrés au format JSONL.
+
+Le bouton `Copier les logs des dernières 24 h` copie les logs de l’instance locale. Pour analyser une session, copier les logs des deux PC et les comparer avec leur identifiant de session. Aucun contenu vidéo n’est enregistré.
+
+Les logs sont conservés pendant 24 heures puis nettoyés automatiquement, au démarrage de l’agent et pendant son fonctionnement. Sous Windows, ils sont stockés dans `%LOCALAPPDATA%\Ecran-Kongoss\logs` ; ils ne font pas partie du dépôt Git.
+
 ## Parcours de test minimal
 
 1. Ouvrir l’interface sur les deux PC.
