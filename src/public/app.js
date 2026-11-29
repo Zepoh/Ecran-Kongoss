@@ -22,7 +22,11 @@ const escapeHtml = (value) => String(value).replace(/[&<>'"]/g, (character) => (
 async function api(path, options) {
   const response = await fetch(path, options);
   const body = await response.json();
-  if (!response.ok) throw new Error(body.error || `HTTP ${response.status}`);
+  if (!response.ok) {
+    const error = new Error(body.error || `HTTP ${response.status}`);
+    error.status = response.status;
+    throw error;
+  }
   return body;
 }
 
@@ -44,7 +48,9 @@ function setStatus(message, error = false) {
 function updateRole() {
   const sending = localShares.size > 0;
   const receiving = streamsEl.querySelectorAll("[data-stream]").length > 0;
-  const role = sending && receiving ? "Émetteur et spectateur" : sending ? "Émetteur — vous partagez votre écran" : receiving ? "Spectateur — vous recevez un écran" : "Aucun partage actif";
+  const role = sending && receiving ? "ÉMETTEUR + RÉCEPTEUR" : sending ? "ÉMETTEUR · CAST" : receiving ? "RÉCEPTEUR · STREAM" : "AUCUN PARTAGE";
+  const roleClass = sending && receiving ? "both" : sending ? "emitter" : receiving ? "receiver" : "none";
+  roleEl.className = `role role-${roleClass}`;
   roleEl.textContent = `Rôle actuel : ${role}`;
 }
 
@@ -147,7 +153,8 @@ function addStream(peerId, sessionId, stream) {
   const wrapper = document.createElement("div");
   wrapper.className = "stream";
   wrapper.dataset.stream = sessionId;
-  wrapper.innerHTML = `<div><strong>Flux reçu de ${escapeHtml(peerLabel(peerId))}</strong><div class="stream-state" data-session-state="${escapeHtml(sessionId)}">Connexion établie — attente de la première image…</div><div class="quality" data-session-quality="${escapeHtml(sessionId)}">Qualité réseau : mesure en cours…</div><video autoplay muted playsinline></video></div><button class="danger">Arrêter</button>`;
+  wrapper.dataset.peerId = peerId;
+  wrapper.innerHTML = `<div><div class="session-heading"><span class="role-badge receiver">↓ RÉCEPTEUR · STREAM</span><strong>Flux reçu de ${escapeHtml(peerLabel(peerId))}</strong></div><div class="stream-state" data-session-state="${escapeHtml(sessionId)}">Connexion établie — attente de la première image…</div><div class="quality" data-session-quality="${escapeHtml(sessionId)}">Qualité réseau : mesure en cours…</div><video autoplay muted playsinline></video></div><button class="danger">Arrêter</button>`;
   const video = wrapper.querySelector("video");
   let receiverConfirmed = false;
   video.muted = true;
@@ -185,7 +192,8 @@ function addLocalShare(peerId, sessionId, stream, connection) {
   const wrapper = document.createElement("div");
   wrapper.className = "stream";
   wrapper.dataset.localStream = sessionId;
-  wrapper.innerHTML = `<span>Partage actif vers <strong>${escapeHtml(peerLabel(peerId))}</strong><div class="stream-state" data-session-state="${escapeHtml(sessionId)}">Connexion en cours — attente de l’acceptation.</div></span><button class="danger">Arrêter</button>`;
+  wrapper.dataset.peerId = peerId;
+  wrapper.innerHTML = `<span><span class="role-badge emitter">↑ ÉMETTEUR · CAST</span><strong>Partage actif vers ${escapeHtml(peerLabel(peerId))}</strong><div class="stream-state" data-session-state="${escapeHtml(sessionId)}">Connexion en cours — attente de l’acceptation.</div></span><button class="danger">Arrêter</button>`;
   wrapper.querySelector("button").onclick = () => stopLocalShare(sessionId);
   streamsEl.append(wrapper);
   localShares.set(sessionId, { stream, connection, peerId });
@@ -392,7 +400,9 @@ async function copyLogs() {
     logsStatusEl.textContent = `${result.count} événement(s) copié(s) — conservation 24 h.`;
     logActivity("logs-copied", { count: result.count });
   } catch (error) {
-    logsStatusEl.textContent = `Copie impossible : ${error.message}`;
+    logsStatusEl.textContent = error.status === 404
+      ? "Agent à redémarrer : arrête puis relance npm start après la mise à jour."
+      : `Copie impossible : ${error.message}`;
   }
 }
 

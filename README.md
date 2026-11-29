@@ -59,6 +59,8 @@ Le bouton `Copier les logs des dernières 24 h` copie les logs de l’instance l
 
 Les logs sont conservés pendant 24 heures puis nettoyés automatiquement, au démarrage de l’agent et pendant son fonctionnement. Sous Windows, ils sont stockés dans `%LOCALAPPDATA%\Ecran-Kongoss\logs` ; ils ne font pas partie du dépôt Git.
 
+Si le bouton affiche `Not found` après une mise à jour, l’ancien agent Node.js est encore actif en mémoire. Arrêter la fenêtre PowerShell avec `Ctrl+C`, exécuter `git pull`, puis relancer `npm start`.
+
 ## Parcours de test minimal
 
 1. Ouvrir l’interface sur les deux PC.

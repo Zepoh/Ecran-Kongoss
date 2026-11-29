@@ -16,6 +16,15 @@ Le dépôt doit rester léger : ne pas versionner `node_modules/`, les journaux,
 
 Les branches doivent être courtes et ciblées. Une décision de protocole qui modifie le comportement du prototype doit être développée dans une branche dédiée, documentée dans `docs/decisions/`, puis fusionnée avec les tests et la mise à jour de `docs/architecture.md`.
 
+## Cycle obligatoire d’une fonctionnalité
+
+1. Partir de la branche d’intégration à jour.
+2. Créer une branche dédiée `feature/<sujet>` ou `fix/<sujet>`.
+3. Faire des commits courts, chacun correspondant à une étape vérifiable.
+4. Exécuter les contrôles et documenter la décision ou le comportement concerné.
+5. Fusionner la branche avec `--no-ff` dans la branche d’intégration uniquement lorsque la fonctionnalité est terminée.
+6. Pousser la branche d’intégration et supprimer la branche de travail locale après la fusion.
+
 ## Commits
 
 Utiliser un préfixe explicite :
