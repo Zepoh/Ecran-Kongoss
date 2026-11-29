@@ -508,31 +508,87 @@ discovery.on("message", (buffer, rinfo) => {
     // Ignore unrelated UDP traffic on the discovery port.
   }
 });
-discovery.bind(DISCOVERY_PORT, "0.0.0.0", () => {
-  discovery.setBroadcast(true);
-});
-
 function announce() {
   const payload = Buffer.from(JSON.stringify({ kind: "ecran-kongoss/peer", id: peerId, name: peerName, host: advertisedHost, port: HTTP_PORT, publicKey }));
   for (const target of discoveryTargets()) discovery.send(payload, 0, payload.length, DISCOVERY_PORT, target);
   cleanPeers();
 }
 
-server.listen(HTTP_PORT, "0.0.0.0", () => {
+let announceTimer;
+let cleanupTimer;
+let agentStarted = false;
+
+function bindDiscovery() {
+  return new Promise((resolve, reject) => {
+    const onError = (error) => {
+      discovery.off("error", onError);
+      reject(error);
+    };
+    discovery.once("error", onError);
+    discovery.bind(DISCOVERY_PORT, "0.0.0.0", () => {
+      discovery.off("error", onError);
+      discovery.setBroadcast(true);
+      resolve();
+    });
+  });
+}
+
+function listenServer() {
+  return new Promise((resolve, reject) => {
+    const onError = (error) => {
+      server.off("error", onError);
+      reject(error);
+    };
+    server.once("error", onError);
+    server.listen(HTTP_PORT, "0.0.0.0", () => {
+      server.off("error", onError);
+      resolve();
+    });
+  });
+}
+
+export async function startAgent() {
+  if (agentStarted) return { host: advertisedHost, port: HTTP_PORT };
+  await Promise.all([bindDiscovery(), listenServer()]);
+  agentStarted = true;
   console.log(`Écran-Kongoss PoC: http://${advertisedHost}:${HTTP_PORT}`);
   console.log(`Participant: ${peerName} (${peerId})`);
   cleanupActivityLogs();
   appendActivityLog("network-interface-selected", { interfaceName: selectedInterface.interfaceName, host: advertisedHost, score: selectedInterface.score, override: Boolean(process.env.EK_HOST) });
   appendActivityLog("agent-started", { host: advertisedHost, port: HTTP_PORT, discoveryPort: DISCOVERY_PORT });
   announce();
-  setInterval(announce, DISCOVERY_INTERVAL_MS);
-  setInterval(cleanupActivityLogs, LOG_CLEANUP_INTERVAL_MS);
-});
-
-function shutdown() {
-  appendActivityLog("agent-stopping");
-  discovery.close();
-  server.close(() => process.exit(0));
+  announceTimer = setInterval(announce, DISCOVERY_INTERVAL_MS);
+  cleanupTimer = setInterval(cleanupActivityLogs, LOG_CLEANUP_INTERVAL_MS);
+  return { host: advertisedHost, port: HTTP_PORT };
 }
+
+export async function stopAgent() {
+  if (!agentStarted) return;
+  clearInterval(announceTimer);
+  clearInterval(cleanupTimer);
+  announceTimer = undefined;
+  cleanupTimer = undefined;
+  appendActivityLog("agent-stopping");
+  await Promise.all([
+    new Promise((resolve) => server.close(() => resolve())),
+    new Promise((resolve) => {
+      try { discovery.close(() => resolve()); } catch { resolve(); }
+    }),
+  ]);
+  agentStarted = false;
+}
+
+async function shutdown() {
+  await stopAgent();
+  process.exit(0);
+}
+
 process.on("SIGINT", shutdown);
 process.on("SIGTERM", shutdown);
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  startAgent().catch((error) => {
+    console.error(`[agent] ${error.message}`);
+    process.exitCode = 1;
+  });
+}
