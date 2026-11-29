@@ -52,3 +52,5 @@ Le chiffrement natif du média WebRTC doit être conservé, mais il ne remplace 
 Le volet sécurité ne sera pas déclaré terminé tant qu’un pair non autorisé peut consulter un écran, que les API locales sensibles sont accessibles depuis le LAN, qu’une ancienne session peut être reprise ou qu’une mise à jour ne peut pas être vérifiée.
 
 Le mécanisme exact de jumelage, le stockage des clés et la signature des paquets restent à expérimenter et ne doivent pas être présentés comme validés avant leurs tests.
+
+Le jumelage explicite est maintenant implémenté dans le socle : l’utilisateur autorise un participant découvert, l’autorisation conserve sa clé publique et une révocation locale est possible. Les essais sur deux PC et la stratégie de renouvellement des clés restent requis.

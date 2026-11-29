@@ -74,6 +74,8 @@ L’installateur généré n’est pas encore une alpha distribuable : la signat
 
 L’installateur de la branche d’intégration contient désormais les règles pare-feu minimales du protocole : TCP `47890` pour l’agent et UDP `47891` pour la découverte, limitées au profil réseau privé et supprimées à la désinstallation. Cette intégration doit encore être vérifiée sur Windows après installation.
 
+Avant un partage entre deux installations, chaque PC doit aussi afficher l’autre dans « Participants découverts sur le LAN » puis l’autoriser. L’autorisation est mémorisée avec la clé publique du pair ; elle peut être révoquée et un changement de clé invalide l’autorisation.
+
 ## Logs de diagnostic
 
 Chaque PC conserve localement les activités de son navigateur et de son agent, qu’il soit émetteur ou récepteur. Les événements de partage, de découverte, de signalisation, d’ICE/WebRTC, de lecture vidéo et de qualité de connexion sont enregistrés au format JSONL.

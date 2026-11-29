@@ -22,6 +22,7 @@
 18. L’enveloppe Electron démarre l’agent, ouvre l’interface locale, empêche une seconde instance et arrête l’agent à la fermeture.
 19. Un paquet Windows NSIS démarre l’agent local sans `npm start` et son audit de production ne signale aucune vulnérabilité.
 20. Le script NSIS ne crée que les règles TCP 47890 et UDP 47891 sur le profil privé et prévoit leur suppression à la désinstallation.
+21. Un pair doit être autorisé localement avant qu’une signalisation de session soit relayée ; l’autorisation persiste et peut être révoquée.
 
 ## Tests locaux reproductibles
 
@@ -92,3 +93,4 @@ Ces mesures ne sont pas déclarées réalisées tant qu’elles n’ont pas ét�
 - sélection automatique de l’interface et identité signée : vérifiées par `npm test` ; le cycle de vie start/stop de l’agent est vérifié par `npm run agent-test` ; la sélection physique sur plusieurs cartes et le jumelage utilisateur restent à valider sur les PC réels.
 - enveloppe Electron : installateur NSIS généré et exécutable empaqueté vérifié sur `127.0.0.1:47890` ; audit de production `npm audit --omit=dev` : zéro vulnérabilité ; six alertes modérées restent dans les outils de développement Electron et doivent être traitées avant publication.
 - pare-feu installateur : contrôle statique du script NSIS via `npm run installer-test` ; installation réelle et inspection des règles Windows restent à exécuter sur une machine de test dédiée.
+- jumelage : autorisation, persistance de la clé publique et statut du pair vérifiés par `npm run profile-test` ; parcours complet sur deux PC et rotation de clé restent à exécuter.

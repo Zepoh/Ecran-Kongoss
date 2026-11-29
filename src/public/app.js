@@ -110,6 +110,22 @@ async function testConnectivity(peerId) {
   }
 }
 
+async function setPeerTrust(peerId, action) {
+  try {
+    const result = await api("/api/peer-trust", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ peerId, action }),
+    });
+    logActivity(action === "revoke" ? "peer-revoked" : "peer-authorized", { peerId });
+    await refreshPeers();
+    setStatus(action === "revoke" ? "Autorisation révoquée." : "Participant autorisé. Répétez l’action sur l’autre PC pour établir le jumelage.");
+    return result;
+  } catch (error) {
+    setStatus(`Autorisation impossible : ${error.message}`, true);
+  }
+}
+
 function isSharingTo(peerId) {
   return pendingShares.has(peerId) || Array.from(localShares.values()).some((share) => share.peerId === peerId);
 }
@@ -439,17 +455,28 @@ async function refreshPeers() {
     for (const peer of peers) {
       const row = document.createElement("div");
       row.className = "peer";
-      const peerAction = isSharingTo(peer.id)
+      const peerAction = !peer.trusted
+        ? `<span class="share-disabled">Autorisez ce PC avant de partager</span>`
+        : isSharingTo(peer.id)
         ? `<span class="share-active" role="status">↑ Partage actif vers ce PC</span>`
-        : `<button aria-label="Partager l’écran à ${escapeHtml(peer.name)}">Partager l’écran à ${escapeHtml(peer.name)}</button>`;
+        : `<button data-share-peer aria-label="Partager l’écran à ${escapeHtml(peer.name)}">Partager l’écran à ${escapeHtml(peer.name)}</button>`;
       const connectivity = connectivityResults.get(peer.id);
       const connectivityStatus = connectivity
         ? `<span class="connectivity-status ${connectivity.ok ? "ok" : connectivity.pending ? "pending" : "error"}">${escapeHtml(connectivity.message)}</span>`
         : "";
-      const peerActions = `<span class="peer-actions">${peerAction}<button class="secondary" data-connectivity-test aria-label="Tester la connectivité avec ${escapeHtml(peer.name)}">Tester la connectivité</button>${connectivityStatus}</span>`;
-      row.innerHTML = peer.self ? `<span data-peer-name="${escapeHtml(peer.id)}"><strong>${escapeHtml(peer.name)}</strong> (ce PC)</span><span class="muted">${escapeHtml(peer.host)}:${peer.port}</span>` : `<span data-peer-name="${escapeHtml(peer.id)}"><strong>${escapeHtml(peer.name)}</strong><br><span class="muted">${escapeHtml(peer.host)}:${peer.port}</span></span>${peerActions}`;
-      const shareButton = row.querySelector('[aria-label^="Partager"]');
+      const trustAction = peer.trusted
+        ? `<button class="secondary" data-peer-trust="revoke">Révoquer l’autorisation</button>`
+        : `<button class="secondary" data-peer-trust="authorize">Autoriser ce PC</button>`;
+      const trustStatus = peer.trusted ? "Pair autorisé" : "Non autorisé";
+      const fingerprint = peer.fingerprint ? `<span class="peer-fingerprint">Empreinte : ${escapeHtml(peer.fingerprint)}</span>` : "";
+      const peerActions = `<span class="peer-actions">${trustAction}${peerAction}<button class="secondary" data-connectivity-test aria-label="Tester la connectivité avec ${escapeHtml(peer.name)}">Tester la connectivité</button>${connectivityStatus}</span>`;
+      row.innerHTML = peer.self
+        ? `<span data-peer-name="${escapeHtml(peer.id)}"><strong>${escapeHtml(peer.name)}</strong> (ce PC)</span><span class="muted">${escapeHtml(peer.host)}:${peer.port}</span>`
+        : `<span data-peer-name="${escapeHtml(peer.id)}"><strong>${escapeHtml(peer.name)}</strong><br><span class="muted">${escapeHtml(peer.host)}:${peer.port}</span><br><span class="peer-trust ${peer.trusted ? "trusted" : "untrusted"}">${trustStatus}</span> ${fingerprint}</span>${peerActions}`;
+      const shareButton = row.querySelector("[data-share-peer]");
       if (shareButton) shareButton.onclick = () => startShare(peer.id);
+      const trustButton = row.querySelector("[data-peer-trust]");
+      if (trustButton) trustButton.onclick = () => setPeerTrust(peer.id, trustButton.dataset.peerTrust);
       const connectivityButton = row.querySelector("[data-connectivity-test]");
       if (connectivityButton) {
         connectivityButton.disabled = connectivity?.pending === true;
