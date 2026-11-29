@@ -14,6 +14,7 @@ const requests = new Map();
 const localShares = new Map();
 const peerNames = new Map();
 const qualityMonitors = new Map();
+const stoppingShares = new Set();
 let identity;
 let peerListSignature = "";
 
@@ -156,6 +157,19 @@ function stopQualityMonitor(sessionId) {
   qualityMonitors.delete(sessionId);
 }
 
+function stopReceivedStream(sessionId, reason = "user", notifyPeer = true) {
+  const wrapper = document.querySelector(`[data-stream="${CSS.escape(sessionId)}"]`);
+  const peerId = wrapper?.dataset.peerId;
+  if (notifyPeer && peerId) signal(peerId, sessionId, "share-stopped", { reason }).catch(() => {});
+  logActivity("share-stopped", { role: "receiver", sessionId, peerId, reason });
+  stopQualityMonitor(sessionId);
+  connections.get(sessionId)?.close();
+  connections.delete(sessionId);
+  wrapper?.remove();
+  if (!streamsEl.children.length) streamsSection.classList.add("hidden");
+  updateRole();
+}
+
 function addStream(peerId, sessionId, stream) {
   streamsSection.classList.remove("hidden");
   const wrapper = document.createElement("div");
@@ -182,15 +196,7 @@ function addStream(peerId, sessionId, stream) {
   video.srcObject = stream;
   video.play().catch((error) => setSessionState(sessionId, `Lecture vidéo bloquée : ${error.message}`, true));
   startQualityMonitor(sessionId, connections.get(sessionId));
-  wrapper.querySelector("button").onclick = () => {
-    logActivity("share-stopped", { role: "receiver", sessionId, peerId, reason: "user" });
-    stopQualityMonitor(sessionId);
-    connections.get(sessionId)?.close();
-    connections.delete(sessionId);
-    wrapper.remove();
-    if (!streamsEl.children.length) streamsSection.classList.add("hidden");
-    updateRole();
-  };
+  wrapper.querySelector("button").onclick = () => stopReceivedStream(sessionId);
   streamsEl.append(wrapper);
   updateRole();
 }
@@ -209,16 +215,19 @@ function addLocalShare(peerId, sessionId, stream, connection) {
   updateRole();
 }
 
-function stopLocalShare(sessionId) {
+function stopLocalShare(sessionId, reason = "user", notifyPeer = true) {
   const share = localShares.get(sessionId);
-  if (!share) return;
-  logActivity("share-stopped", { role: "emitter", sessionId, peerId: share.peerId, reason: "user" });
+  if (!share || stoppingShares.has(sessionId)) return;
+  stoppingShares.add(sessionId);
+  if (notifyPeer) signal(share.peerId, sessionId, "share-stopped", { reason }).catch(() => {});
+  logActivity("share-stopped", { role: "emitter", sessionId, peerId: share.peerId, reason });
   share.stream.getTracks().forEach((track) => track.stop());
   share.connection.close();
   localShares.delete(sessionId);
   document.querySelector(`[data-local-stream="${CSS.escape(sessionId)}"]`)?.remove();
   if (!streamsEl.children.length) streamsSection.classList.add("hidden");
   updateRole();
+  stoppingShares.delete(sessionId);
 }
 
 function makeConnection(peerId, sessionId, role = "unknown") {
@@ -250,6 +259,7 @@ function makeConnection(peerId, sessionId, role = "unknown") {
     if (["failed", "closed"].includes(connection.connectionState)) {
       setQualityState(sessionId, "Qualité réseau : session terminée.", true);
       stopQualityMonitor(sessionId);
+      if (role === "emitter" && localShares.has(sessionId)) stopLocalShare(sessionId, "connection-ended", false);
     }
     if (["failed", "closed", "disconnected"].includes(connection.connectionState)) setStatus(`Session avec ${peerLabel(peerId)} : ${connection.connectionState}`, connection.connectionState === "failed");
   };
@@ -265,8 +275,11 @@ async function startShare(peerId) {
     logActivity("screen-capture-started", { role: "emitter", sessionId, peerId });
     const connection = makeConnection(peerId, sessionId, "emitter");
     for (const track of stream.getVideoTracks()) track.addEventListener("ended", () => {
-      logActivity("screen-capture-ended", { role: "emitter", sessionId, peerId });
-      connection.close();
+      if (localShares.has(sessionId)) stopLocalShare(sessionId, "native-browser-stop");
+      else {
+        logActivity("screen-capture-ended", { role: "emitter", sessionId, peerId });
+        connection.close();
+      }
     }, { once: true });
     stream.getTracks().forEach((track) => connection.addTrack(track, stream));
     const offer = await connection.createOffer();
@@ -339,6 +352,9 @@ async function handleSignal(message) {
   } else if (message.type === "stream-started") {
     setSessionState(message.sessionId, `Image reçue par ${peerLabel(message.fromPeerId)}.`);
     setStatus(`${peerLabel(message.fromPeerId)} reçoit maintenant l’image.`);
+  } else if (message.type === "share-stopped") {
+    setStatus(`${peerLabel(message.fromPeerId)} a arrêté le partage.`);
+    stopReceivedStream(message.sessionId, message.payload?.reason || "remote", false);
   } else if (message.type === "candidate") {
     if (connection.remoteDescription) await connection.addIceCandidate(message.payload);
     else pendingCandidates.get(message.sessionId)?.push(message.payload);
