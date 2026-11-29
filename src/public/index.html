@@ -15,7 +15,11 @@
       button.secondary { background: #e8edf2; color: #17212b; } button.danger { background: #b3261e; }
       .peer, .request, .stream { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; border-top: 1px solid #e5e9ed; padding: 12px 0; }
       video { width: min(100%, 720px); max-height: 480px; background: #101418; border-radius: 8px; display: block; }
-      .role { display: inline-block; margin: 0 0 12px; padding: 6px 10px; border-radius: 999px; background: #e8edf2; color: #334454; font-weight: 600; }
+      .role { display: inline-block; margin: 0 0 12px; padding: 7px 11px; border-radius: 999px; font-weight: 700; letter-spacing: .02em; }
+      .role-none { background: #e8edf2; color: #536271; } .role-emitter { background: #e4f2ff; color: #07579a; } .role-receiver { background: #e5f7ed; color: #17643a; } .role-both { background: #f2e8ff; color: #6b2ba3; }
+      .session-heading { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+      .role-badge { display: inline-block; padding: 4px 7px; border-radius: 5px; font-size: .76rem; font-weight: 800; letter-spacing: .02em; }
+      .role-badge.emitter { background: #e4f2ff; color: #07579a; } .role-badge.receiver { background: #e5f7ed; color: #17643a; }
       .stream-state { color: #536271; font-size: .92rem; margin: 4px 0 8px; } .stream-state.error { color: #b3261e; }
       .quality { color: #536271; font-size: .86rem; margin: 4px 0 8px; } .quality.warning { color: #9a5b00; }
       .logs { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
@@ -27,7 +31,7 @@
       <h1>Écran-Kongoss</h1>
       <div class="muted">Preuve de concept LAN First — vidéo uniquement, sans audio</div>
       <p id="status" class="status">Initialisation…</p>
-      <p id="role" class="role">Rôle actuel : Aucun partage actif</p>
+      <p id="role" class="role role-none">Rôle actuel : AUCUN PARTAGE</p>
       <div class="row">
         <label for="name">Nom visible</label>
         <input id="name" maxlength="80" />
