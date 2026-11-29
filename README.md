@@ -70,7 +70,9 @@ Pour produire un installateur Windows de test :
 npm run package:windows
 ```
 
-L’installateur généré n’est pas encore une alpha distribuable : la signature, les règles pare-feu, la mesure mémoire et l’audit complet de la chaîne de build restent à finaliser.
+L’installateur généré n’est pas encore une alpha distribuable : la signature, la mesure mémoire et l’audit complet de la chaîne de build restent à finaliser.
+
+L’installateur de la branche d’intégration contient désormais les règles pare-feu minimales du protocole : TCP `47890` pour l’agent et UDP `47891` pour la découverte, limitées au profil réseau privé et supprimées à la désinstallation. Cette intégration doit encore être vérifiée sur Windows après installation.
 
 ## Logs de diagnostic
 

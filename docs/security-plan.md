@@ -44,6 +44,7 @@ Le chiffrement natif du média WebRTC doit être conservé, mais il ne remplace 
 - redémarrage pendant une session et expiration d’une session ;
 - contrôle des règles pare-feu créées par l’installateur ;
 - contrôle de l’absence de contenu vidéo et de secrets dans les logs ;
+- vérification que l’installateur ne crée que les règles TCP/UDP nécessaires sur le profil privé et les supprime à la désinstallation ;
 - vérification de l’authenticité des paquets et mises à jour.
 
 ## Critères de sortie
