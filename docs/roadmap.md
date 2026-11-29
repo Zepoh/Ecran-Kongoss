@@ -31,6 +31,8 @@ Le PoC Windows–Windows est validé comme preuve fonctionnelle : découverte LA
 
 Electron est une orientation de distribution Windows à expérimenter. Linux devra disposer de son propre paquet sans modifier le protocole général.
 
+État : une enveloppe source minimale est créée, un installateur NSIS a été généré et l’exécutable empaqueté a démarré l’agent local lors d’un test contrôlé. L’installation réellement autonome, le paquet signé, le pare-feu et la mesure mémoire restent à réaliser. La chaîne de build présente six alertes npm modérées transitives à traiter avant publication.
+
 ## Phase 3 — Durcissement sécurité
 
 - séparer API locale et endpoints LAN ;

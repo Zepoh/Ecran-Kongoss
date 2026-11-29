@@ -3,15 +3,44 @@
   "version": "0.1.0",
   "private": true,
   "description": "Preuve de concept LAN First pour Écran-Kongoss",
+  "author": "Écran-Kongoss",
   "type": "module",
+  "main": "desktop/main.mjs",
   "scripts": {
     "start": "node src/server.js",
+    "desktop": "electron desktop/main.mjs",
+    "package:windows": "electron-builder --win nsis",
     "check": "node --check src/server.js && node --check src/public/app.js",
     "smoke": "node test/smoke.js",
+    "agent-test": "node test/agent-lifecycle.js",
     "profile-test": "node test/profile-persistence.js",
-    "test": "npm run check && npm run smoke && npm run profile-test"
+    "test": "npm run check && npm run smoke && npm run agent-test && npm run profile-test"
   },
   "engines": {
     "node": ">=20"
+  },
+  "build": {
+    "appId": "org.ecrankongoss.desktop",
+    "productName": "Écran-Kongoss",
+    "files": [
+      "desktop/**/*",
+      "src/**/*",
+      "package.json"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "target": "nsis"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": true,
+      "allowToChangeInstallationDirectory": true
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0"
   }
 }

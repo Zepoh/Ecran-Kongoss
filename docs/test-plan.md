@@ -19,6 +19,8 @@
 15. Un double-clic sur un flux reçu active ou quitte le plein écran ; un bouton explicite offre la même action.
 16. Sans `EK_HOST`, l’agent sélectionne une interface Wi-Fi ou Ethernet active et n’annonce pas prioritairement une carte VPN ou virtuelle.
 17. Une identité d’installation reste stable après redémarrage et un message inter-agent signé avec une signature invalide est rejeté.
+18. L’enveloppe Electron démarre l’agent, ouvre l’interface locale, empêche une seconde instance et arrête l’agent à la fermeture.
+19. Un paquet Windows NSIS démarre l’agent local sans `npm start` et son audit de production ne signale aucune vulnérabilité.
 
 ## Tests locaux reproductibles
 
@@ -86,4 +88,5 @@ Ces mesures ne sont pas déclarées réalisées tant qu’elles n’ont pas ét�
 - diagnostic UDP : l’envoi direct et le broadcast dirigé `172.21.253.127` atteignent le PC B, alors que le broadcast général `255.255.255.255` ne permet pas la découverte dans la topologie de partage de connexion ;
 - parcours WebRTC et matrice Windows/Linux : non exécutés dans cet environnement ;
 - deux instances locales sur le même port UDP : non retenues comme preuve de découverte inter-PC, car le rebouclage du broadcast et le partage du socket ne reproduisent pas fidèlement deux machines physiques sous Windows.
-- sélection automatique de l’interface et identité signée : vérifiées par `npm test` ; la sélection physique sur plusieurs cartes et le jumelage utilisateur restent à valider sur les PC réels.
+- sélection automatique de l’interface et identité signée : vérifiées par `npm test` ; le cycle de vie start/stop de l’agent est vérifié par `npm run agent-test` ; la sélection physique sur plusieurs cartes et le jumelage utilisateur restent à valider sur les PC réels.
+- enveloppe Electron : installateur NSIS généré et exécutable empaqueté vérifié sur `127.0.0.1:47890` ; audit de production `npm audit --omit=dev` : zéro vulnérabilité ; six alertes modérées restent dans les outils de développement Electron et doivent être traitées avant publication.

@@ -55,6 +55,23 @@ L’arrêt peut aussi être effectué depuis la barre native du navigateur (`Arr
 
 Le récepteur affiche le RTT, le débit entrant, les pertes de paquets, la résolution et les images perdues lorsque le navigateur fournit ces mesures. Ces informations servent au diagnostic ; elles ne constituent pas encore un benchmark réseau.
 
+## Enveloppe desktop expérimentale
+
+Le dépôt contient une enveloppe Electron qui démarre l’agent et ouvre automatiquement l’interface locale :
+
+```text
+npm install
+npm run desktop
+```
+
+Pour produire un installateur Windows de test :
+
+```text
+npm run package:windows
+```
+
+L’installateur généré n’est pas encore une alpha distribuable : la signature, les règles pare-feu, la mesure mémoire et l’audit complet de la chaîne de build restent à finaliser.
+
 ## Logs de diagnostic
 
 Chaque PC conserve localement les activités de son navigateur et de son agent, qu’il soit émetteur ou récepteur. Les événements de partage, de découverte, de signalisation, d’ICE/WebRTC, de lecture vidéo et de qualité de connexion sont enregistrés au format JSONL.
