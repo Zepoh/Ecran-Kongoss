@@ -15,6 +15,8 @@
 11. Un récepteur peut renvoyer la réponse WebRTC après avoir reçu une offre, même si la dernière annonce UDP du participant émetteur a expiré.
 12. Un message relayé utilise l’identité réseau active de l’agent, même si la page du navigateur conserve une ancienne adresse.
 13. L’arrêt natif de la capture dans le navigateur retire la session de l’émetteur et du récepteur.
+14. Le test de connectivité d’un participant indique si son agent répond sur le canal TCP de contrôle et affiche la latence.
+15. Un double-clic sur un flux reçu active ou quitte le plein écran ; un bouton explicite offre la même action.
 
 ## Tests locaux reproductibles
 

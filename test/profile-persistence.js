@@ -17,6 +17,11 @@ const logDirectory = path.join(temporaryDirectory, "logs");
 let forwardedSignal;
 
 const captureServer = http.createServer((req, res) => {
+  if (req.method === "GET" && req.url === "/api/info") {
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ id: "signal-peer", name: "Signal-Peer", host: "127.0.0.1", port: 47995 }));
+    return;
+  }
   let body = "";
   req.on("data", (chunk) => { body += chunk; });
   req.on("end", () => {
@@ -99,6 +104,9 @@ try {
   });
   const learnedPeers = await request("GET", "/api/peers");
   assert.ok(learnedPeers.body.peers.some((peer) => peer.id === "signal-peer" && peer.host === "127.0.0.1"));
+  const connectivity = await request("POST", "/api/connectivity-test", { peerId: "signal-peer" });
+  assert.equal(connectivity.body.ok, true);
+  assert.equal(connectivity.body.peer.id, "signal-peer");
   await request("POST", "/api/signal", {
     toPeerId: "signal-peer",
     fromPeerId: "stale-browser-id",

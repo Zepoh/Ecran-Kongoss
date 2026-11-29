@@ -14,6 +14,7 @@ const pendingShares = new Map();
 const requests = new Map();
 const localShares = new Map();
 const peerNames = new Map();
+const connectivityResults = new Map();
 const qualityMonitors = new Map();
 const stoppingShares = new Set();
 let identity;
@@ -71,6 +72,42 @@ function describeCaptureSource(stream) {
 
 function peerLabel(peerId) {
   return document.querySelector(`[data-peer-name="${CSS.escape(peerId)}"]`)?.textContent.trim() || peerNames.get(peerId) || peerId;
+}
+
+async function toggleFullscreen(video) {
+  try {
+    if (document.fullscreenElement === video) {
+      await document.exitFullscreen();
+      return;
+    }
+    if (video.requestFullscreen) await video.requestFullscreen();
+    else if (video.mozRequestFullScreen) video.mozRequestFullScreen();
+    else throw new Error("Le plein écran n’est pas disponible dans ce navigateur.");
+  } catch (error) {
+    setStatus(`Plein écran impossible : ${error.message}`, true);
+  }
+}
+
+async function testConnectivity(peerId) {
+  connectivityResults.set(peerId, { pending: true, message: "Test en cours…" });
+  await refreshPeers();
+  try {
+    const response = await api("/api/connectivity-test", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ peerId }),
+    });
+    connectivityResults.set(peerId, response.ok
+      ? { ok: true, message: `Connectivité OK · ${response.latencyMs} ms` }
+      : { ok: false, message: `Échec${response.latencyMs != null ? ` · ${response.latencyMs} ms` : ""} : ${response.error}` });
+    logActivity("connectivity-test-requested", { peerId, ok: response.ok, latencyMs: response.latencyMs ?? null });
+    await refreshPeers();
+    setStatus(response.ok ? `Connectivité avec ${peerLabel(peerId)} confirmée.` : `Connectivité avec ${peerLabel(peerId)} impossible.`, !response.ok);
+  } catch (error) {
+    connectivityResults.set(peerId, { ok: false, message: `Test impossible : ${error.message}` });
+    await refreshPeers();
+    setStatus(`Test de connectivité impossible : ${error.message}`, true);
+  }
 }
 
 function isSharingTo(peerId) {
@@ -181,7 +218,7 @@ function addStream(peerId, sessionId, stream) {
   wrapper.className = "stream";
   wrapper.dataset.stream = sessionId;
   wrapper.dataset.peerId = peerId;
-  wrapper.innerHTML = `<div><div class="session-heading"><span class="role-badge receiver">↓ RÉCEPTEUR · STREAM</span><strong>Flux reçu de ${escapeHtml(peerLabel(peerId))}</strong></div><div class="stream-state" data-session-state="${escapeHtml(sessionId)}">Connexion établie — attente de la première image…</div><div class="quality" data-session-quality="${escapeHtml(sessionId)}">Qualité réseau : mesure en cours…</div><video autoplay muted playsinline></video></div><button class="danger">Arrêter</button>`;
+  wrapper.innerHTML = `<div><div class="session-heading"><span class="role-badge receiver">↓ RÉCEPTEUR · STREAM</span><strong>Flux reçu de ${escapeHtml(peerLabel(peerId))}</strong></div><div class="stream-state" data-session-state="${escapeHtml(sessionId)}">Connexion établie — attente de la première image…</div><div class="quality" data-session-quality="${escapeHtml(sessionId)}">Qualité réseau : mesure en cours…</div><video autoplay muted playsinline></video><div class="video-actions"><button type="button" class="secondary" data-fullscreen>⛶ Plein écran</button><span class="muted">Double-clic sur l’image pour basculer</span></div></div><button class="danger">Arrêter</button>`;
   const video = wrapper.querySelector("video");
   let receiverConfirmed = false;
   video.muted = true;
@@ -200,8 +237,10 @@ function addStream(peerId, sessionId, stream) {
   };
   video.srcObject = stream;
   video.play().catch((error) => setSessionState(sessionId, `Lecture vidéo bloquée : ${error.message}`, true));
+  video.ondblclick = () => toggleFullscreen(video);
+  wrapper.querySelector("[data-fullscreen]").onclick = () => toggleFullscreen(video);
   startQualityMonitor(sessionId, connections.get(sessionId));
-  wrapper.querySelector("button").onclick = () => stopReceivedStream(sessionId);
+  wrapper.querySelector("button.danger").onclick = () => stopReceivedStream(sessionId);
   streamsEl.append(wrapper);
   updateRole();
 }
@@ -403,9 +442,19 @@ async function refreshPeers() {
       const peerAction = isSharingTo(peer.id)
         ? `<span class="share-active" role="status">↑ Partage actif vers ce PC</span>`
         : `<button aria-label="Partager l’écran à ${escapeHtml(peer.name)}">Partager l’écran à ${escapeHtml(peer.name)}</button>`;
-      row.innerHTML = peer.self ? `<span data-peer-name="${escapeHtml(peer.id)}"><strong>${escapeHtml(peer.name)}</strong> (ce PC)</span><span class="muted">${escapeHtml(peer.host)}:${peer.port}</span>` : `<span data-peer-name="${escapeHtml(peer.id)}"><strong>${escapeHtml(peer.name)}</strong><br><span class="muted">${escapeHtml(peer.host)}:${peer.port}</span></span>${peerAction}`;
-      const shareButton = row.querySelector("button");
+      const connectivity = connectivityResults.get(peer.id);
+      const connectivityStatus = connectivity
+        ? `<span class="connectivity-status ${connectivity.ok ? "ok" : connectivity.pending ? "pending" : "error"}">${escapeHtml(connectivity.message)}</span>`
+        : "";
+      const peerActions = `<span class="peer-actions">${peerAction}<button class="secondary" data-connectivity-test aria-label="Tester la connectivité avec ${escapeHtml(peer.name)}">Tester la connectivité</button>${connectivityStatus}</span>`;
+      row.innerHTML = peer.self ? `<span data-peer-name="${escapeHtml(peer.id)}"><strong>${escapeHtml(peer.name)}</strong> (ce PC)</span><span class="muted">${escapeHtml(peer.host)}:${peer.port}</span>` : `<span data-peer-name="${escapeHtml(peer.id)}"><strong>${escapeHtml(peer.name)}</strong><br><span class="muted">${escapeHtml(peer.host)}:${peer.port}</span></span>${peerActions}`;
+      const shareButton = row.querySelector('[aria-label^="Partager"]');
       if (shareButton) shareButton.onclick = () => startShare(peer.id);
+      const connectivityButton = row.querySelector("[data-connectivity-test]");
+      if (connectivityButton) {
+        connectivityButton.disabled = connectivity?.pending === true;
+        connectivityButton.onclick = () => testConnectivity(peer.id);
+      }
       peersEl.append(row);
     }
     if (peers.length === 1) setStatus("Aucun autre participant découvert sur le LAN.");
