@@ -224,6 +224,19 @@ function cleanPeers() {
   }
 }
 
+function rememberPeer(peer, event = "peer-learned") {
+  if (!peer?.id || peer.id === peerId || !peer.host || !peer.port) return;
+  const nextPeer = {
+    id: peer.id,
+    name: peer.name || peer.id,
+    host: peer.host,
+    port: Number(peer.port),
+    lastSeen: Date.now(),
+  };
+  if (!peers.has(nextPeer.id)) appendActivityLog(event, { peerId: nextPeer.id, peerName: nextPeer.name, host: nextPeer.host, port: nextPeer.port });
+  peers.set(nextPeer.id, nextPeer);
+}
+
 function publicPeers() {
   cleanPeers();
   return [
@@ -319,6 +332,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "POST" && url.pathname === "/internal/signal") {
       const body = await requestBody(req);
       if (body.toPeerId !== peerId) return json(res, 403, { error: "Wrong target" });
+      rememberPeer({ id: body.fromPeerId, name: body.fromPeerName, host: body.fromPeerHost, port: body.fromPeerPort }, "peer-learned-from-signal");
       enqueueSignal(body);
       return json(res, 202, { delivered: "local" });
     }
@@ -340,9 +354,7 @@ discovery.on("message", (buffer, rinfo) => {
     const message = JSON.parse(buffer.toString("utf8"));
     if (message.kind !== "ecran-kongoss/peer" || message.id === peerId) return;
     if (!message.host || !message.port) return;
-    const nextPeer = { id: message.id, name: message.name || message.id, host: message.host, port: Number(message.port), lastSeen: Date.now() };
-    if (!peers.has(message.id)) appendActivityLog("peer-discovered", { peerId: nextPeer.id, peerName: nextPeer.name, host: nextPeer.host, port: nextPeer.port });
-    peers.set(message.id, nextPeer);
+    rememberPeer({ id: message.id, name: message.name, host: message.host, port: message.port }, "peer-discovered");
   } catch {
     // Ignore unrelated UDP traffic on the discovery port.
   }

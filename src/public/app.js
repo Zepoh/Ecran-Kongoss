@@ -56,7 +56,15 @@ function updateRole() {
 
 function signal(toPeerId, sessionId, type, payload) {
   if (type !== "candidate") logActivity("signal-sent", { type, sessionId, toPeerId });
-  return api("/api/signal", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ toPeerId, fromPeerId: identity.id, fromPeerName: identity.name, sessionId, type, payload }) });
+  return api("/api/signal", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ toPeerId, fromPeerId: identity.id, fromPeerName: identity.name, fromPeerHost: identity.host, fromPeerPort: identity.port, sessionId, type, payload }) });
+}
+
+function describeCaptureSource(stream) {
+  const track = stream.getVideoTracks()[0];
+  const settings = track?.getSettings?.() || {};
+  const surface = { monitor: "Écran", window: "Fenêtre", browser: "Onglet du navigateur" }[settings.displaySurface] || "Source vidéo";
+  const label = track?.label?.trim();
+  return label ? `${surface} — ${label.slice(0, 140)}` : `${surface} — libellé non fourni par le navigateur`;
 }
 
 function peerLabel(peerId) {
@@ -193,7 +201,8 @@ function addLocalShare(peerId, sessionId, stream, connection) {
   wrapper.className = "stream";
   wrapper.dataset.localStream = sessionId;
   wrapper.dataset.peerId = peerId;
-  wrapper.innerHTML = `<span><span class="role-badge emitter">↑ ÉMETTEUR · CAST</span><strong>Partage actif vers ${escapeHtml(peerLabel(peerId))}</strong><div class="stream-state" data-session-state="${escapeHtml(sessionId)}">Connexion en cours — attente de l’acceptation.</div></span><button class="danger">Arrêter</button>`;
+  const sourceDescription = describeCaptureSource(stream);
+  wrapper.innerHTML = `<span><span class="role-badge emitter">↑ ÉMETTEUR · CAST</span><strong>Partage actif vers ${escapeHtml(peerLabel(peerId))}</strong><div class="share-source">Source partagée : ${escapeHtml(sourceDescription)}</div><div class="stream-state" data-session-state="${escapeHtml(sessionId)}">Connexion en cours — attente de l’acceptation.</div></span><button class="danger">Arrêter</button>`;
   wrapper.querySelector("button").onclick = () => stopLocalShare(sessionId);
   streamsEl.append(wrapper);
   localShares.set(sessionId, { stream, connection, peerId });
@@ -394,8 +403,9 @@ async function copyLogs() {
       textarea.value = result.text;
       document.body.append(textarea);
       textarea.select();
-      document.execCommand("copy");
+      const copied = document.execCommand("copy");
       textarea.remove();
+      if (!copied) throw new Error("Le navigateur bloque l’accès au presse-papier.");
     }
     logsStatusEl.textContent = `${result.count} événement(s) copié(s) — conservation 24 h.`;
     logActivity("logs-copied", { count: result.count });
@@ -406,7 +416,29 @@ async function copyLogs() {
   }
 }
 
+async function downloadLogs() {
+  try {
+    const result = await api("/api/logs");
+    if (!result.text) {
+      logsStatusEl.textContent = "Aucun log disponible.";
+      return;
+    }
+    const url = URL.createObjectURL(new Blob([result.text], { type: "application/jsonl;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `ecran-kongoss-logs-${new Date().toISOString().slice(0, 10)}.jsonl`;
+    link.click();
+    URL.revokeObjectURL(url);
+    logsStatusEl.textContent = `${result.count} événement(s) téléchargé(s).`;
+  } catch (error) {
+    logsStatusEl.textContent = error.status === 404
+      ? "Agent à redémarrer : arrête puis relance npm start après la mise à jour."
+      : `Téléchargement impossible : ${error.message}`;
+  }
+}
+
 copyLogsEl.onclick = copyLogs;
+document.querySelector("#download-logs").onclick = downloadLogs;
 
 async function init() {
   identity = await api("/api/info");
