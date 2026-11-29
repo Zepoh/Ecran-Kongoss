@@ -276,15 +276,22 @@ function postJson(host, port, pathname, body) {
 async function routeSignal(body, res) {
   const required = ["toPeerId", "fromPeerId", "sessionId", "type", "payload"];
   if (!required.every((key) => body && body[key])) return json(res, 400, { error: "Missing signal field" });
+  const routedBody = {
+    ...body,
+    fromPeerId: peerId,
+    fromPeerName: peerName,
+    fromPeerHost: advertisedHost,
+    fromPeerPort: HTTP_PORT,
+  };
   if (body.toPeerId === peerId) {
-    enqueueSignal(body);
-    if (body.type !== "candidate") appendActivityLog("signal-received", { type: body.type, sessionId: body.sessionId, fromPeerId: body.fromPeerId });
+    enqueueSignal(routedBody);
+    if (body.type !== "candidate") appendActivityLog("signal-received", { type: body.type, sessionId: body.sessionId, fromPeerId: peerId });
     return json(res, 202, { delivered: "local" });
   }
   const target = peers.get(body.toPeerId);
   if (!target) return json(res, 404, { error: "Peer not discovered" });
   try {
-    await postJson(target.host, target.port, "/internal/signal", body);
+    await postJson(target.host, target.port, "/internal/signal", routedBody);
     if (body.type !== "candidate") appendActivityLog("signal-forwarded", { type: body.type, sessionId: body.sessionId, toPeerId: body.toPeerId });
     return json(res, 202, { delivered: "remote" });
   } catch {
