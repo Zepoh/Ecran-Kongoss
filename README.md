@@ -55,7 +55,7 @@ Le récepteur affiche le RTT, le débit entrant, les pertes de paquets, la réso
 
 Chaque PC conserve localement les activités de son navigateur et de son agent, qu’il soit émetteur ou récepteur. Les événements de partage, de découverte, de signalisation, d’ICE/WebRTC, de lecture vidéo et de qualité de connexion sont enregistrés au format JSONL.
 
-Le bouton `Copier les logs des dernières 24 h` copie les logs de l’instance locale. Si le navigateur bloque le presse-papier, le bouton `Télécharger les logs` fournit le même contenu dans un fichier `.jsonl`. Pour analyser une session, copier les logs des deux PC et les comparer avec leur identifiant de session. Aucun contenu vidéo n’est enregistré.
+Le bouton `Copier les logs des dernières 24 h` copie les logs de l’instance locale. S’il n’y a aucun événement, il copie un message explicite indiquant que les logs sont vides. Si le navigateur bloque le presse-papier, le bouton `Télécharger les logs` fournit le même contenu dans un fichier `.jsonl`. Pour analyser une session, copier les logs des deux PC et les comparer avec leur identifiant de session. Aucun contenu vidéo n’est enregistré.
 
 Les logs sont conservés pendant 24 heures puis nettoyés automatiquement, au démarrage de l’agent et pendant son fonctionnement. Sous Windows, ils sont stockés dans `%LOCALAPPDATA%\Ecran-Kongoss\logs` ; ils ne font pas partie du dépôt Git.
 
