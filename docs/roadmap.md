@@ -42,7 +42,7 @@ Electron est une orientation de distribution Windows à expérimenter. Linux dev
 - limiter les règles pare-feu ;
 - signer installateur et mises à jour.
 
-État : le jumelage local, la révocation et le blocage des signaux vers un pair non autorisé sont implémentés et couverts par le test de persistance. Les essais sur deux PC, la rotation de clé, les mises à jour signées et les tests d’abus restent à réaliser.
+État : le jumelage local, la révocation, l’expiration des signaux et le blocage des signaux vers un pair non autorisé sont implémentés et couverts par les tests locaux. Les essais sur deux PC, la rotation de clé, les mises à jour signées et les tests d’abus restent à réaliser.
 
 ## Phase 4 — Expérience métier
 
