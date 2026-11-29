@@ -392,23 +392,22 @@ document.querySelector("#save-name").onclick = saveName;
 async function copyLogs() {
   try {
     const result = await api("/api/logs");
-    if (!result.text) {
-      logsStatusEl.textContent = "Aucun log disponible.";
-      return;
-    }
+    const clipboardText = result.text || "Écran-Kongoss — Aucun événement enregistré dans les dernières 24 heures.";
     try {
-      await navigator.clipboard.writeText(result.text);
+      await navigator.clipboard.writeText(clipboardText);
     } catch {
       const textarea = document.createElement("textarea");
-      textarea.value = result.text;
+      textarea.value = clipboardText;
       document.body.append(textarea);
       textarea.select();
       const copied = document.execCommand("copy");
       textarea.remove();
       if (!copied) throw new Error("Le navigateur bloque l’accès au presse-papier.");
     }
-    logsStatusEl.textContent = `${result.count} événement(s) copié(s) — conservation 24 h.`;
-    logActivity("logs-copied", { count: result.count });
+    logsStatusEl.textContent = result.text
+      ? `${result.count} événement(s) copié(s) — conservation 24 h.`
+      : "Aucun événement : un message informatif a été copié.";
+    if (result.text) logActivity("logs-copied", { count: result.count });
   } catch (error) {
     logsStatusEl.textContent = error.status === 404
       ? "Agent à redémarrer : arrête puis relance npm start après la mise à jour."
