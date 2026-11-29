@@ -14,6 +14,18 @@ const discoveryPort = 47994;
 const temporaryDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "ecran-kongoss-profile-"));
 const profilePath = path.join(temporaryDirectory, "profile.json");
 const logDirectory = path.join(temporaryDirectory, "logs");
+let forwardedSignal;
+
+const captureServer = http.createServer((req, res) => {
+  let body = "";
+  req.on("data", (chunk) => { body += chunk; });
+  req.on("end", () => {
+    forwardedSignal = JSON.parse(body);
+    res.writeHead(202, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ delivered: "test" }));
+  });
+});
+await new Promise((resolve) => captureServer.listen(47995, "127.0.0.1", resolve));
 
 function request(method, pathname, body) {
   return new Promise((resolve, reject) => {
@@ -56,7 +68,7 @@ function waitForListening(child) {
 }
 
 function startServer() {
-  const env = { ...process.env, EK_PORT: String(httpPort), EK_DISCOVERY_PORT: String(discoveryPort), EK_PROFILE_PATH: profilePath, EK_LOG_DIR: logDirectory, EK_PEER_NAME: "PC-B" };
+  const env = { ...process.env, EK_HOST: "127.0.0.1", EK_PORT: String(httpPort), EK_DISCOVERY_PORT: String(discoveryPort), EK_PROFILE_PATH: profilePath, EK_LOG_DIR: logDirectory, EK_PEER_NAME: "PC-B" };
   delete env.EK_FORCE_PEER_NAME;
   return spawn(process.execPath, [serverPath], { cwd: rootPath, env, stdio: ["ignore", "pipe", "pipe"] });
 }
@@ -87,6 +99,20 @@ try {
   });
   const learnedPeers = await request("GET", "/api/peers");
   assert.ok(learnedPeers.body.peers.some((peer) => peer.id === "signal-peer" && peer.host === "127.0.0.1"));
+  await request("POST", "/api/signal", {
+    toPeerId: "signal-peer",
+    fromPeerId: "stale-browser-id",
+    fromPeerName: "Stale Browser",
+    fromPeerHost: "172.21.253.2",
+    fromPeerPort: 47890,
+    sessionId: "authoritative-identity-test",
+    type: "answer",
+    payload: { type: "answer", sdp: "test" },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(forwardedSignal.fromPeerId, localInfo.id);
+  assert.equal(forwardedSignal.fromPeerHost, "127.0.0.1");
+  assert.equal(forwardedSignal.fromPeerPort, httpPort);
   const saved = await request("POST", "/api/profile", { name: "Benilde" });
   assert.equal(saved.body.name, "Benilde");
   await request("POST", "/api/logs", { event: "profile-test-event", details: { role: "receiver" } });
@@ -104,5 +130,6 @@ try {
   console.log("Profile and log retention OK: saved name wins and logs older than 24h are removed.");
 } finally {
   await stopServer(child);
+  await new Promise((resolve) => captureServer.close(resolve));
   fs.rmSync(temporaryDirectory, { recursive: true, force: true });
 }

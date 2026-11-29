@@ -13,6 +13,7 @@
 9. Le spectateur affiche les indicateurs de qualité de la session : RTT, débit entrant, pertes de paquets, résolution et images perdues lorsque le navigateur les fournit.
 10. Les deux rôles enregistrent leurs activités dans les logs locaux, copiables depuis l’interface, et les événements de plus de 24 heures sont supprimés.
 11. Un récepteur peut renvoyer la réponse WebRTC après avoir reçu une offre, même si la dernière annonce UDP du participant émetteur a expiré.
+12. Un message relayé utilise l’identité réseau active de l’agent, même si la page du navigateur conserve une ancienne adresse.
 
 ## Tests locaux reproductibles
 
