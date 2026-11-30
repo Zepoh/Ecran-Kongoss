@@ -24,6 +24,7 @@
 20. Le script NSIS ne crée que les règles TCP 47890 et UDP 47891 sur le profil privé et prévoit leur suppression à la désinstallation.
 21. Un pair doit être autorisé localement avant qu’une signalisation de session soit relayée ; l’autorisation persiste et peut être révoquée.
 22. Un message de signalisation vieux de plus de 30 secondes est rejeté et ne rejoint pas la file de session.
+23. Dans l’application Electron, une action de partage ouvre un choix de fenêtre ou d’écran et produit une piste vidéo sans erreur `Not supported`.
 
 ## Tests locaux reproductibles
 
@@ -96,3 +97,4 @@ Ces mesures ne sont pas déclarées réalisées tant qu’elles n’ont pas ét�
 - pare-feu installateur : contrôle statique du script NSIS via `npm run installer-test` ; installation réelle et inspection des règles Windows restent à exécuter sur une machine de test dédiée.
 - jumelage : autorisation, persistance de la clé publique et statut du pair vérifiés par `npm run profile-test` ; parcours complet sur deux PC et rotation de clé restent à exécuter.
 - expiration : un signal horodaté à plus de 30 secondes est rejeté par `npm run profile-test`.
+- capture Electron : test interactif Windows à exécuter après installation ; la sélection doit afficher les fenêtres/écrans et la session doit recevoir une piste vidéo.

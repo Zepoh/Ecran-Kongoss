@@ -74,6 +74,8 @@ L’installateur généré n’est pas encore une alpha distribuable : la signat
 
 L’installateur de la branche d’intégration contient désormais les règles pare-feu minimales du protocole : TCP `47890` pour l’agent et UDP `47891` pour la découverte, limitées au profil réseau privé et supprimées à la désinstallation. Cette intégration doit encore être vérifiée sur Windows après installation.
 
+Dans l’application Electron, le bouton de partage ouvre un sélecteur natif de fenêtre ou d’écran. La capture est autorisée uniquement depuis l’interface locale et uniquement après une action utilisateur.
+
 Avant un partage entre deux installations, chaque PC doit aussi afficher l’autre dans « Participants découverts sur le LAN » puis l’autoriser. L’autorisation est mémorisée avec la clé publique du pair ; elle peut être révoquée et un changement de clé invalide l’autorisation.
 
 Les messages de session portent un horodatage vérifié et expirent après 30 secondes afin de limiter la réutilisation d’une ancienne signalisation.
