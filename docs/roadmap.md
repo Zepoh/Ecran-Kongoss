@@ -31,7 +31,7 @@ Le PoC Windows–Windows est validé comme preuve fonctionnelle : découverte LA
 
 Electron est une orientation de distribution Windows à expérimenter. Linux devra disposer de son propre paquet sans modifier le protocole général.
 
-État : une enveloppe source minimale est créée, un installateur NSIS a été généré et l’exécutable empaqueté a démarré l’agent local lors d’un test contrôlé. L’installateur contient maintenant un script qui crée uniquement les règles TCP 47890 et UDP 47891 sur le profil privé et les retire à la désinstallation ; l’exécution réelle de l’installation et la vérification Windows restent à réaliser. Le paquet signé et la mesure mémoire restent à réaliser. La chaîne de build présente six alertes npm modérées transitives à traiter avant publication.
+État : une enveloppe source minimale est créée, un installateur NSIS a été généré et l’exécutable empaqueté a démarré l’agent local lors d’un test contrôlé. La capture Electron dispose maintenant d’un gestionnaire explicite et d’un choix utilisateur de fenêtre/écran. L’installateur contient un script qui crée uniquement les règles TCP 47890 et UDP 47891 sur le profil privé et les retire à la désinstallation ; l’exécution réelle de l’installation et la vérification interactive Windows restent à réaliser. Le paquet signé et la mesure mémoire restent à réaliser. La chaîne de build présente six alertes npm modérées transitives à traiter avant publication.
 
 ## Phase 3 — Durcissement sécurité
 
