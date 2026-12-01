@@ -1,0 +1,12 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+
+const app = fs.readFileSync(new URL("../src/public/app.js", import.meta.url), "utf8");
+const html = fs.readFileSync(new URL("../src/public/index.html", import.meta.url), "utf8");
+
+assert.match(app, /fullscreen-fallback/);
+assert.match(app, /webkitRequestFullscreen/);
+assert.match(app, /toggleFullscreen\(video, wrapper\)/);
+assert.match(html, /\.stream\.fullscreen-fallback/);
+
+console.log("UI behavior checks passed: native fullscreen and fallback are wired.");

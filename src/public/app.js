@@ -74,19 +74,44 @@ function peerLabel(peerId) {
   return document.querySelector(`[data-peer-name="${CSS.escape(peerId)}"]`)?.textContent.trim() || peerNames.get(peerId) || peerId;
 }
 
-async function toggleFullscreen(video) {
+function setFullscreenButtonState(wrapper) {
+  const button = wrapper.querySelector("[data-fullscreen]");
+  if (!button) return;
+  const active = wrapper.classList.contains("fullscreen-fallback") || wrapper.dataset.fullscreenNative === "true";
+  button.textContent = active ? "Quitter le plein écran" : "⛶ Plein écran";
+  button.setAttribute("aria-pressed", String(active));
+}
+
+async function toggleFullscreen(video, wrapper) {
   try {
-    if (document.fullscreenElement === video) {
-      await document.exitFullscreen();
+    const nativeActive = document.fullscreenElement === video || document.fullscreenElement === wrapper;
+    const fallbackActive = wrapper.classList.contains("fullscreen-fallback");
+    if (nativeActive || fallbackActive) {
+      if (document.fullscreenElement && document.exitFullscreen) await document.exitFullscreen();
+      wrapper.classList.remove("fullscreen-fallback");
+      wrapper.dataset.fullscreenNative = "false";
+      setFullscreenButtonState(wrapper);
       return;
     }
-    if (video.requestFullscreen) await video.requestFullscreen();
-    else if (video.mozRequestFullScreen) video.mozRequestFullScreen();
-    else throw new Error("Le plein écran n’est pas disponible dans ce navigateur.");
+    const requestFullscreen = video.requestFullscreen || video.webkitRequestFullscreen || video.mozRequestFullScreen;
+    if (!requestFullscreen) throw new Error("API native indisponible");
+    await requestFullscreen.call(video);
+    wrapper.dataset.fullscreenNative = "true";
+    setFullscreenButtonState(wrapper);
   } catch (error) {
-    setStatus(`Plein écran impossible : ${error.message}`, true);
+    wrapper.classList.add("fullscreen-fallback");
+    wrapper.dataset.fullscreenNative = "false";
+    setFullscreenButtonState(wrapper);
+    setStatus("Mode plein écran intégré activé : l’API native est indisponible dans cette fenêtre.");
   }
 }
+
+document.addEventListener("fullscreenchange", () => {
+  for (const wrapper of document.querySelectorAll("[data-stream]")) {
+    if (document.fullscreenElement !== wrapper.querySelector("video")) wrapper.dataset.fullscreenNative = "false";
+    setFullscreenButtonState(wrapper);
+  }
+});
 
 async function testConnectivity(peerId) {
   connectivityResults.set(peerId, { pending: true, message: "Test en cours…" });
@@ -253,8 +278,8 @@ function addStream(peerId, sessionId, stream) {
   };
   video.srcObject = stream;
   video.play().catch((error) => setSessionState(sessionId, `Lecture vidéo bloquée : ${error.message}`, true));
-  video.ondblclick = () => toggleFullscreen(video);
-  wrapper.querySelector("[data-fullscreen]").onclick = () => toggleFullscreen(video);
+  video.ondblclick = () => toggleFullscreen(video, wrapper);
+  wrapper.querySelector("[data-fullscreen]").onclick = () => toggleFullscreen(video, wrapper);
   startQualityMonitor(sessionId, connections.get(sessionId));
   wrapper.querySelector("button.danger").onclick = () => stopReceivedStream(sessionId);
   streamsEl.append(wrapper);
