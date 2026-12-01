@@ -25,6 +25,8 @@
 21. Un pair doit être autorisé localement avant qu’une signalisation de session soit relayée ; l’autorisation persiste et peut être révoquée.
 22. Un message de signalisation vieux de plus de 30 secondes est rejeté et ne rejoint pas la file de session.
 23. Dans l’application Electron, une action de partage ouvre un choix de fenêtre ou d’écran et produit une piste vidéo sans erreur `Not supported`.
+24. Un changement d’adresse Wi-Fi ou Ethernet pendant l’exécution produit une nouvelle annonce LAN sans redémarrage de l’agent.
+25. Un port TCP ou UDP occupé produit une erreur explicite et ne laisse pas de socket partiellement ouvert.
 
 ## Tests locaux reproductibles
 
