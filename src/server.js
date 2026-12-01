@@ -32,6 +32,7 @@ const LOG_CLEANUP_INTERVAL_MS = 15 * 60 * 1000;
 const HTTP_PORT = Number(process.env.EK_PORT || 47890);
 const DISCOVERY_PORT = Number(process.env.EK_DISCOVERY_PORT || 47891);
 const DISCOVERY_INTERVAL_MS = 2000;
+const NETWORK_REFRESH_INTERVAL_MS = 2000;
 const PEER_TTL_MS = 6500;
 const SIGNAL_TTL_MS = 30 * 1000;
 const peers = new Map();
@@ -269,8 +270,25 @@ function selectAdvertisedInterface() {
     || { address: "127.0.0.1", netmask: "255.0.0.0", interfaceName: "loopback", score: 0 };
 }
 
-const selectedInterface = selectAdvertisedInterface();
-const advertisedHost = selectedInterface.address;
+let selectedInterface = selectAdvertisedInterface();
+let advertisedHost = selectedInterface.address;
+
+function refreshAdvertisedInterface() {
+  if (process.env.EK_HOST) return false;
+  const nextInterface = selectAdvertisedInterface();
+  if (nextInterface.address === advertisedHost && nextInterface.interfaceName === selectedInterface.interfaceName) return false;
+  const previous = { interfaceName: selectedInterface.interfaceName, host: advertisedHost };
+  selectedInterface = nextInterface;
+  advertisedHost = nextInterface.address;
+  appendActivityLog("network-interface-changed", {
+    previousInterfaceName: previous.interfaceName,
+    previousHost: previous.host,
+    interfaceName: nextInterface.interfaceName,
+    host: nextInterface.address,
+    score: nextInterface.score,
+  });
+  return true;
+}
 
 function ipv4Broadcast(address, netmask) {
   const addressParts = address.split(".").map(Number);
@@ -610,6 +628,7 @@ discovery.on("message", (buffer, rinfo) => {
   }
 });
 function announce() {
+  refreshAdvertisedInterface();
   const payload = Buffer.from(JSON.stringify({ kind: "ecran-kongoss/peer", id: peerId, name: peerName, host: advertisedHost, port: HTTP_PORT, publicKey }));
   for (const target of discoveryTargets()) discovery.send(payload, 0, payload.length, DISCOVERY_PORT, target);
   cleanPeers();
@@ -617,12 +636,17 @@ function announce() {
 
 let announceTimer;
 let cleanupTimer;
+let networkRefreshTimer;
 let agentStarted = false;
 
 function bindDiscovery() {
   return new Promise((resolve, reject) => {
     const onError = (error) => {
       discovery.off("error", onError);
+      if (error.code === "EADDRINUSE") {
+        reject(new Error(`Le port UDP ${DISCOVERY_PORT} est déjà utilisé par un autre processus. Fermez l’application qui l’utilise ou choisissez un autre port avec EK_DISCOVERY_PORT.`));
+        return;
+      }
       reject(error);
     };
     discovery.once("error", onError);
@@ -638,6 +662,10 @@ function listenServer() {
   return new Promise((resolve, reject) => {
     const onError = (error) => {
       server.off("error", onError);
+      if (error.code === "EADDRINUSE") {
+        reject(new Error(`Le port TCP ${HTTP_PORT} est déjà utilisé par un autre processus. Fermez l’application qui l’utilise ou choisissez un autre port avec EK_PORT.`));
+        return;
+      }
       reject(error);
     };
     server.once("error", onError);
@@ -648,9 +676,31 @@ function listenServer() {
   });
 }
 
+function closeListeningResources() {
+  return Promise.all([
+    new Promise((resolve) => {
+      if (!server.listening) return resolve();
+      server.close(() => resolve());
+    }),
+    new Promise((resolve) => {
+      try {
+        discovery.address();
+        discovery.close(() => resolve());
+      } catch {
+        resolve();
+      }
+    }),
+  ]);
+}
+
 export async function startAgent() {
   if (agentStarted) return { host: advertisedHost, port: HTTP_PORT };
-  await Promise.all([bindDiscovery(), listenServer()]);
+  try {
+    await Promise.all([bindDiscovery(), listenServer()]);
+  } catch (error) {
+    await closeListeningResources();
+    throw error;
+  }
   agentStarted = true;
   console.log(`Écran-Kongoss PoC: http://${advertisedHost}:${HTTP_PORT}`);
   console.log(`Participant: ${peerName} (${peerId})`);
@@ -659,23 +709,21 @@ export async function startAgent() {
   appendActivityLog("agent-started", { host: advertisedHost, port: HTTP_PORT, discoveryPort: DISCOVERY_PORT });
   announce();
   announceTimer = setInterval(announce, DISCOVERY_INTERVAL_MS);
+  networkRefreshTimer = setInterval(refreshAdvertisedInterface, NETWORK_REFRESH_INTERVAL_MS);
   cleanupTimer = setInterval(cleanupActivityLogs, LOG_CLEANUP_INTERVAL_MS);
   return { host: advertisedHost, port: HTTP_PORT };
 }
 
 export async function stopAgent() {
-  if (!agentStarted) return;
+  if (!agentStarted && !server.listening) return;
   clearInterval(announceTimer);
+  clearInterval(networkRefreshTimer);
   clearInterval(cleanupTimer);
   announceTimer = undefined;
+  networkRefreshTimer = undefined;
   cleanupTimer = undefined;
   appendActivityLog("agent-stopping");
-  await Promise.all([
-    new Promise((resolve) => server.close(() => resolve())),
-    new Promise((resolve) => {
-      try { discovery.close(() => resolve()); } catch { resolve(); }
-    }),
-  ]);
+  await closeListeningResources();
   agentStarted = false;
 }
 
