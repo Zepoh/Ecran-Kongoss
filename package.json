@@ -15,7 +15,8 @@
     "agent-test": "node test/agent-lifecycle.js",
     "installer-test": "node test/installer-script.js",
     "profile-test": "node test/profile-persistence.js",
-    "test": "npm run check && npm run smoke && npm run agent-test && npm run installer-test && npm run profile-test"
+    "test": "npm run check && npm run smoke && npm run agent-test && npm run installer-test && npm run profile-test && npm run ui-test",
+    "ui-test": "node test/ui-behavior.js"
   },
   "engines": {
     "node": ">=20"

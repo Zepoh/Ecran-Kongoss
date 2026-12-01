@@ -31,6 +31,9 @@
       .stream-state { color: #536271; font-size: .92rem; margin: 4px 0 8px; } .stream-state.error { color: #b3261e; }
       .quality { color: #536271; font-size: .86rem; margin: 4px 0 8px; } .quality.warning { color: #9a5b00; }
       .video-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0 8px; }
+      .stream.fullscreen-fallback { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 24px; margin: 0; overflow: auto; background: #101418; border: 0; border-radius: 0; }
+      .stream.fullscreen-fallback > div { width: min(1400px, 100%); }
+      .stream.fullscreen-fallback video { width: 100%; height: calc(100vh - 150px); max-height: none; object-fit: contain; }
       .logs { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
       .hidden { display: none; } .error { color: #b3261e; }
     </style>
