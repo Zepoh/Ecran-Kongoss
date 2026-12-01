@@ -64,6 +64,35 @@ Mesurer le délai de première image, le RTT, les pertes, le débit, le CPU, la 
 
 Livrer un installateur, un guide utilisateur, un guide de diagnostic, une matrice de compatibilité, une procédure de collecte volontaire des logs et une version Git identifiable. Aucun ajout d’audio, de Relay Mode ou d’AD Mode ne doit bloquer cette étape.
 
+## Phase 8 — Actions avancées et compréhension du flux
+
+Cette phase est volontairement placée après la stabilisation du PoC et de la première distribution. Les éléments ci-dessous sont des propositions fonctionnelles à expérimenter ; ils ne font pas partie du noyau actuel.
+
+### Catalogue d’actions à prévoir
+
+- partager un écran ou une fenêtre, accepter ou refuser une demande, arrêter une session et basculer en plein écran ;
+- autoriser, révoquer ou réinitialiser un pair ;
+- tester la connectivité, afficher la qualité du flux et copier ou télécharger les logs ;
+- activer un mode débogage volontaire, limité dans le temps, permettant d’afficher des informations techniques supplémentaires et d’exporter un diagnostic lisible ;
+- exporter une configuration et charger un fichier de configuration sur un nouveau PC pour faciliter une migration ou une nouvelle installation ;
+- réinitialiser la configuration locale et reprendre le parcours de jumelage ;
+- préparer les actions de maintenance : vérifier une mise à jour, afficher la version et consulter les changements importants.
+
+### Configuration sur un nouveau PC
+
+Le chargement d’une configuration devra distinguer les préférences métier, les noms visibles et les paramètres de diagnostic des secrets cryptographiques. Une configuration importée ne devra pas copier silencieusement une clé privée ni accorder automatiquement un accès à un pair. Le jumelage ou la restauration d’une confiance devra demander une confirmation explicite et produire un événement dans les logs.
+
+### OCR appliqué au flux vidéo
+
+Étudier une fonction d’optical character recognition sur le flux reçu : l’utilisateur pourrait demander l’analyse d’une image, d’une zone ou de captures temporaires prélevées dans la vidéo afin d’extraire du texte, le copier ou le rechercher. L’implémentation devra privilégier le traitement en mémoire ou des fichiers temporaires supprimés rapidement, ne pas enregistrer la vidéo en continu par défaut, demander le consentement lorsque le contenu est analysé et documenter les limites de précision, de performance et de confidentialité.
+
+### Ordre de priorité proposé
+
+1. mode débogage et diagnostic exportable ;
+2. export/import de configuration sécurisé pour un nouveau PC ;
+3. OCR à la demande sur une image ou une zone ;
+4. OCR périodique ou recherche dans une séquence, uniquement après mesures de coût et validation de la protection des données.
+
 ## Règle de pilotage
 
 Chaque fonctionnalité importante possède une branche, des tests, une documentation et un commit. Toute décision de protocole ou de sécurité est inscrite dans le registre des décisions et dans le document technique correspondant.
