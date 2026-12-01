@@ -39,6 +39,10 @@ La découverte LAN représentative doit être vérifiée sur deux PC distincts. 
 
 Sur deux PC différents, lancer une instance par PC. L’agent sélectionne automatiquement une interface Wi-Fi ou Ethernet active et ignore les adaptateurs VPN et virtuels courants. `EK_HOST` reste disponible uniquement comme override de développement si l’adresse annoncée doit être forcée pendant un test.
 
+Cette sélection est réévaluée pendant l’exécution. Après un changement de Wi-Fi ou d’Ethernet, l’agent réannonce automatiquement la nouvelle adresse ; il n’est donc pas nécessaire de redémarrer l’agent en rechargeant la page. Un rechargement de page recharge seulement l’interface et ne doit pas interrompre une session active.
+
+Si le port TCP `47890` ou UDP `47891` est déjà utilisé, l’agent s’arrête avec un message explicite indiquant le port concerné. Cette situation doit être corrigée en fermant l’autre processus ou en définissant `EK_PORT` et `EK_DISCOVERY_PORT` ensemble pour un test de développement.
+
 Les API d’interface, de profil, de logs et de diagnostic sont locales à la machine. La signalisation entre agents est signée par une identité d’installation persistante. La découverte UDP sert à trouver un candidat ; elle ne vaut pas encore jumelage de confiance.
 
 ## Utiliser Écran-Kongoss
@@ -63,6 +67,8 @@ Le dépôt contient une enveloppe Electron qui démarre l’agent et ouvre autom
 npm install
 npm run desktop
 ```
+
+En développement, il ne faut pas réinstaller l’application après chaque modification. Recharge l’interface pour une modification de l’UI ; redémarre `npm run desktop` pour une modification du serveur ou de l’enveloppe Electron. La reconstruction et la réinstallation de l’installateur ne sont nécessaires que pour tester le paquet Windows, le pare-feu, la désinstallation ou une modification des dépendances.
 
 Pour produire un installateur Windows de test :
 
