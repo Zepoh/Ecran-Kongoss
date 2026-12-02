@@ -68,6 +68,10 @@ try {
   await Promise.all(children.map(waitForListening));
   const page = await request(httpPort, "/");
   assert.equal(page.status, 200);
+  const diagnostics = await request(httpPort, "/api/diagnostics");
+  assert.equal(diagnostics.status, 200);
+  assert.equal(diagnostics.body.transport.internetRequired, false);
+  assert.ok(Array.isArray(diagnostics.body.interfaces));
   await sendDiscoveryAnnouncement();
   await new Promise((resolve) => setTimeout(resolve, 250));
   const discovered = await request(httpPort, "/api/peers");
