@@ -8,6 +8,10 @@ const streamsSection = document.querySelector("#streams-section");
 const roleEl = document.querySelector("#role");
 const copyLogsEl = document.querySelector("#copy-logs");
 const logsStatusEl = document.querySelector("#logs-status");
+const debugToggleEl = document.querySelector("#debug-toggle");
+const debugRefreshEl = document.querySelector("#debug-refresh");
+const debugOutputEl = document.querySelector("#debug-output");
+const debugSectionEl = document.querySelector("#debug-section");
 const connections = new Map();
 const pendingCandidates = new Map();
 const pendingShares = new Map();
@@ -17,6 +21,7 @@ const peerNames = new Map();
 const connectivityResults = new Map();
 const qualityMonitors = new Map();
 const stoppingShares = new Set();
+let debugTimer;
 let identity;
 let peerListSignature = "";
 
@@ -46,6 +51,10 @@ function logActivity(event, details = {}) {
 function setStatus(message, error = false) {
   statusEl.textContent = message;
   statusEl.classList.toggle("error", error);
+}
+
+function fullscreenDetails(wrapper) {
+  return { sessionId: wrapper.dataset.stream || null, peerId: wrapper.dataset.peerId || null };
 }
 
 function updateRole() {
@@ -83,6 +92,7 @@ function setFullscreenButtonState(wrapper) {
 }
 
 async function toggleFullscreen(video, wrapper) {
+  logActivity("fullscreen-requested", fullscreenDetails(wrapper));
   try {
     const nativeActive = document.fullscreenElement === video || document.fullscreenElement === wrapper;
     const fallbackActive = wrapper.classList.contains("fullscreen-fallback");
@@ -91,6 +101,7 @@ async function toggleFullscreen(video, wrapper) {
       wrapper.classList.remove("fullscreen-fallback");
       wrapper.dataset.fullscreenNative = "false";
       setFullscreenButtonState(wrapper);
+      logActivity("fullscreen-exited-fallback", fullscreenDetails(wrapper));
       return;
     }
     const requestFullscreen = video.requestFullscreen || video.webkitRequestFullscreen || video.mozRequestFullScreen;
@@ -98,20 +109,71 @@ async function toggleFullscreen(video, wrapper) {
     await requestFullscreen.call(video);
     wrapper.dataset.fullscreenNative = "true";
     setFullscreenButtonState(wrapper);
+    logActivity("fullscreen-entered-native", fullscreenDetails(wrapper));
   } catch (error) {
+    logActivity("fullscreen-native-failed", { ...fullscreenDetails(wrapper), message: error.message || "API native indisponible" });
     wrapper.classList.add("fullscreen-fallback");
     wrapper.dataset.fullscreenNative = "false";
     setFullscreenButtonState(wrapper);
+    logActivity("fullscreen-entered-fallback", fullscreenDetails(wrapper));
     setStatus("Mode plein écran intégré activé : l’API native est indisponible dans cette fenêtre.");
   }
 }
 
 document.addEventListener("fullscreenchange", () => {
   for (const wrapper of document.querySelectorAll("[data-stream]")) {
-    if (document.fullscreenElement !== wrapper.querySelector("video")) wrapper.dataset.fullscreenNative = "false";
+    if (document.fullscreenElement !== wrapper.querySelector("video")) {
+      if (wrapper.dataset.fullscreenNative === "true") logActivity("fullscreen-exited-native", fullscreenDetails(wrapper));
+      wrapper.dataset.fullscreenNative = "false";
+    }
     setFullscreenButtonState(wrapper);
   }
 });
+
+function formatDiagnostics(report) {
+  const lines = [
+    "Écran-Kongoss — mode débogage réseau",
+    `Généré : ${report.generatedAt}`,
+    `PC local : ${report.local.name} · ${report.local.host}:${report.local.port}`,
+    `Interface annoncée : ${report.selectedInterface.name} · ${report.selectedInterface.address}/${report.selectedInterface.netmask}`,
+    `Ports : TCP ${report.local.port} · UDP découverte ${report.local.discoveryPort}`,
+    `Transport : ${report.transport.media} · serveurs ICE ${report.transport.iceServers} · Internet requis : non`,
+    "",
+    "Interfaces candidates :",
+    ...report.interfaces.map((item) => `- ${item.name} · ${item.address}/${item.netmask} · score ${item.score}`),
+    "",
+    "Participants découverts :",
+    ...(report.peers.length ? report.peers.map((peer) => `- ${peer.name} · ${peer.host}:${peer.port} · ${peer.trusted ? "autorisé" : "non autorisé"}`) : ["- aucun"]),
+    "",
+    "Interprétation : le test de connectivité valide le port TCP de l’agent ; le flux vidéo utilise en plus des candidats UDP WebRTC.",
+  ];
+  return lines.join("\n");
+}
+
+async function refreshDiagnostics() {
+  try {
+    const report = await api("/api/diagnostics");
+    debugOutputEl.textContent = formatDiagnostics(report);
+    logActivity("network-diagnostics-requested", { interfaceName: report.selectedInterface.name, host: report.selectedInterface.address, peerCount: report.peers.length });
+  } catch (error) {
+    debugOutputEl.textContent = `Diagnostic indisponible : ${error.message}`;
+  }
+}
+
+function toggleDebugMode() {
+  const opening = debugSectionEl.classList.contains("hidden");
+  debugSectionEl.classList.toggle("hidden", !opening);
+  debugToggleEl.textContent = opening ? "Fermer le mode débogage" : "Mode débogage réseau";
+  if (opening) {
+    refreshDiagnostics();
+    debugTimer = setInterval(refreshDiagnostics, 5000);
+    logActivity("debug-mode-opened");
+  } else {
+    clearInterval(debugTimer);
+    debugTimer = undefined;
+    logActivity("debug-mode-closed");
+  }
+}
 
 async function testConnectivity(peerId) {
   connectivityResults.set(peerId, { pending: true, message: "Test en cours…" });
@@ -322,7 +384,16 @@ function makeConnection(peerId, sessionId, role = "unknown") {
   const connection = new RTCPeerConnection({ iceServers: [] });
   connections.set(sessionId, connection);
   if (!pendingCandidates.has(sessionId)) pendingCandidates.set(sessionId, []);
-  connection.onicecandidate = ({ candidate }) => { if (candidate) signal(peerId, sessionId, "candidate", candidate.toJSON()).catch((error) => setStatus(error.message, true)); };
+  let candidateCount = 0;
+  connection.onicecandidate = ({ candidate }) => {
+    if (candidate) {
+      candidateCount += 1;
+      signal(peerId, sessionId, "candidate", candidate.toJSON()).catch((error) => setStatus(error.message, true));
+    } else {
+      logActivity("ice-gathering-complete", { role, sessionId, peerId, candidateCount });
+    }
+  };
+  connection.onicegatheringstatechange = () => logActivity("ice-gathering-state-changed", { role, sessionId, peerId, state: connection.iceGatheringState, candidateCount });
   connection.oniceconnectionstatechange = () => {
     logActivity("ice-state-changed", { role, sessionId, peerId, state: connection.iceConnectionState });
     if (connection.iceConnectionState === "failed") {
@@ -576,6 +647,8 @@ async function downloadLogs() {
 
 copyLogsEl.onclick = copyLogs;
 document.querySelector("#download-logs").onclick = downloadLogs;
+debugToggleEl.onclick = toggleDebugMode;
+debugRefreshEl.onclick = refreshDiagnostics;
 
 async function init() {
   identity = await api("/api/info");

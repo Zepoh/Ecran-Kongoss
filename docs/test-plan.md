@@ -28,6 +28,8 @@
 24. Un changement d’adresse Wi-Fi ou Ethernet pendant l’exécution produit une nouvelle annonce LAN sans redémarrage de l’agent.
 25. Un port TCP ou UDP occupé produit une erreur explicite et ne laisse pas de socket partiellement ouvert.
 26. Le bouton « Plein écran » fonctionne avec l’API native lorsqu’elle est disponible et bascule vers le mode plein écran intégré lorsqu’elle est refusée ou indisponible.
+27. Le mode de débogage affiche les interfaces candidates, l’adresse annoncée, les ports, les pairs et la distinction TCP/WebRTC sans exposer le contenu vidéo.
+28. Le parcours user flow est testable de l’ouverture à l’arrêt, y compris refus, changement réseau, perte d’Internet avec LAN maintenu et arrêt natif.
 
 ## Tests locaux reproductibles
 

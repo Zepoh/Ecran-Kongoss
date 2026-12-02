@@ -7,6 +7,9 @@ const html = fs.readFileSync(new URL("../src/public/index.html", import.meta.url
 assert.match(app, /fullscreen-fallback/);
 assert.match(app, /webkitRequestFullscreen/);
 assert.match(app, /toggleFullscreen\(video, wrapper\)/);
+assert.match(app, /fullscreen-entered-native/);
+assert.match(app, /network-diagnostics-requested/);
 assert.match(html, /\.stream\.fullscreen-fallback/);
+assert.match(html, /Mode débogage réseau/);
 
 console.log("UI behavior checks passed: native fullscreen and fallback are wired.");
