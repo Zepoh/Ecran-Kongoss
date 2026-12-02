@@ -32,6 +32,7 @@
     "directories": {
       "output": "dist"
     },
+    "icon": "src/public/assets/ecran-kongoss-logo.png",
     "win": {
       "target": "nsis"
     },
