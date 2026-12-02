@@ -49,6 +49,7 @@ PC-A / navigateur                         PC-B / navigateur
 - La signalisation n’est pas authentifiée dans cet incrément ; elle ne doit pas être exposée à Internet.
 - Le flux direct peut échouer si les pare-feu, profils réseau ou politiques navigateur bloquent le trafic local.
 - Aucune capacité de relais, de mesure de performance ou de bascule Internet n’est prétendue fonctionnelle.
+- Le test de connectivité TCP de l’agent ne suffit pas à prouver qu’un flux WebRTC peut passer : le média utilise aussi des candidats UDP temporaires et des états ICE. Le diagnostic doit distinguer ces niveaux et ne doit pas conclure à un besoin d’Internet uniquement à partir d’un échec WebRTC.
 
 ## Évolution éventuelle
 

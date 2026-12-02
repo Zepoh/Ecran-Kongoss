@@ -52,6 +52,14 @@ Electron est une orientation de distribution Windows à expérimenter. Linux dev
 - conserver le diagnostic de connectivité et le plein écran simple ;
 - limiter les choix utilisateur aux réglages compréhensibles.
 
+### User flow à formaliser
+
+Le parcours utilisateur devra être décrit et testé de bout en bout : ouverture de l’application, identification du PC, découverte des participants, autorisation du pair, choix de la source, demande de partage, acceptation, première image, consultation, plein écran, arrêt et retour à l’état disponible. Les erreurs réseau, le refus de capture et l’arrêt depuis l’interface native devront avoir un parcours compréhensible et journalisé.
+
+### Expérience multibureau Windows (MW)
+
+Le multibureau Windows est une expérience cible à expérimenter après le noyau de partage : proposer un espace ou un bureau dédié à Écran-Kongoss pour consulter les collègues sans perturber le travail local. Cette piste devra préciser les actions autorisées, le retour vers le bureau de travail, la gestion de plusieurs écrans et les limites d’interopérabilité avec Linux. Elle ne doit pas bloquer le PoC initial et ne doit pas être présentée comme implémentée avant un prototype Windows documenté.
+
 ## Phase 5 — Interopérabilité
 
 Valider dans cet ordre : Windows–Windows, Linux–Windows, Windows–Linux, puis Linux–Linux. Pour chaque combinaison, tester découverte, autorisation, écran, fenêtre, première image, arrêt natif, redémarrage et logs.
@@ -59,6 +67,8 @@ Valider dans cet ordre : Windows–Windows, Linux–Windows, Windows–Linux, pu
 ## Phase 6 — Mesures réelles
 
 Mesurer le délai de première image, le RTT, les pertes, le débit, le CPU, la mémoire et la stabilité sur cinq à quinze minutes. Les choix entre flux direct, relais, Electron et Tauri dépendront de ces mesures.
+
+Le mode de débogage devra distinguer le test TCP de l’agent, la découverte UDP et la négociation ICE/WebRTC. Une cartographie simplifiée affichera les interfaces candidates, l’adresse annoncée, les pairs découverts, les ports utiles et les états ICE, sans exporter le contenu vidéo ni les candidats réseau complets.
 
 ## Phase 7 — Alpha contrôlée
 

@@ -508,6 +508,7 @@ const LOCAL_ONLY_PATHS = new Set([
   "/api/peers",
   "/api/profile",
   "/api/logs",
+  "/api/diagnostics",
   "/api/connectivity-test",
   "/api/peer-trust",
   "/api/signal",
@@ -519,6 +520,17 @@ const server = http.createServer(async (req, res) => {
   try {
     if (LOCAL_ONLY_PATHS.has(url.pathname) && !isLoopbackRequest(req)) return json(res, 403, { error: "Cette ressource est disponible uniquement sur la machine locale." });
     if (req.method === "GET" && url.pathname === "/api/info") return json(res, 200, { id: peerId, name: peerName, host: advertisedHost, port: HTTP_PORT });
+    if (req.method === "GET" && url.pathname === "/api/diagnostics") {
+      refreshAdvertisedInterface();
+      return json(res, 200, {
+        generatedAt: new Date().toISOString(),
+        local: { id: peerId, name: peerName, host: advertisedHost, port: HTTP_PORT, discoveryPort: DISCOVERY_PORT },
+        selectedInterface: { name: selectedInterface.interfaceName, address: selectedInterface.address, netmask: selectedInterface.netmask, score: selectedInterface.score },
+        interfaces: networkInterfaces().map((candidate) => ({ name: candidate.interfaceName, address: candidate.address, netmask: candidate.netmask, score: candidate.score })),
+        peers: publicPeers().filter((peer) => !peer.self),
+        transport: { internetRequired: false, signaling: "LAN HTTP", media: "WebRTC host candidates", iceServers: 0, tcpConnectivityTest: "TCP agent port only" },
+      });
+    }
     if (req.method === "GET" && url.pathname === "/api/peers") return json(res, 200, { peers: publicPeers() });
     if (req.method === "POST" && url.pathname === "/api/profile") {
       const body = await requestBody(req);
