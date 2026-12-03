@@ -50,10 +50,11 @@ Les API d’interface, de profil, de logs et de diagnostic sont locales à la ma
 1. Démarrer l’agent sur les deux PC et ouvrir `http://localhost:47890` dans un navigateur.
 2. Donner à chaque PC un nom distinct dans `Nom visible`, puis cliquer sur `Enregistrer`.
 3. Attendre que les deux PC apparaissent dans `Participants découverts sur le LAN`.
-4. Sur le PC émetteur, cliquer sur `Partager l’écran de …` et choisir un écran ou une fenêtre.
-5. Sur le PC récepteur, accepter la demande.
-6. Vérifier que le récepteur affiche `Spectateur — vous recevez un écran`, l’image et les indicateurs de qualité.
-7. Arrêter la session avec le bouton `Arrêter`.
+4. Sur le PC caster, cliquer sur `Démarrer une diffusion` et choisir un écran ou une fenêtre. La diffusion peut rester disponible sans spectateur.
+5. Sur le PC streamer, attendre que le participant affiche `Diffusion disponible`, puis cliquer sur `Demander le flux de …`.
+6. Sur le caster, accepter ou refuser la demande dans `Demandes de consultation`.
+7. Vérifier l’image et les indicateurs de qualité côté streamer. Le caster voit le nombre, la liste et le schéma de ses spectateurs.
+8. Le caster peut cliquer sur `Révoquer` pour arrêter une session précise, ou `Arrêter ma diffusion` pour fermer la diffusion entière.
 
 L’arrêt peut aussi être effectué depuis la barre native du navigateur (`Arrêter le partage`). Dans ce cas, la piste vidéo est détectée comme terminée et la session est retirée automatiquement des deux interfaces.
 
@@ -102,10 +103,10 @@ Dans une session d’émission, l’interface affiche la source sélectionnée �
 
 1. Ouvrir l’interface sur les deux PC.
 2. Vérifier que chaque PC apparaît dans la liste des participants de l’autre.
-3. Depuis le PC émetteur, cliquer sur `Partager mon écran` en face du participant cible.
-4. Choisir un écran ou une fenêtre dans la boîte de dialogue du navigateur.
-5. Depuis le PC spectateur, accepter la demande.
-6. Vérifier que l’image apparaît, sans audio, puis arrêter la session.
+3. Sur le PC caster, cliquer sur `Démarrer une diffusion` et choisir un écran ou une fenêtre.
+4. Sur le PC spectateur, cliquer sur `Demander le flux de …` lorsque la diffusion est annoncée.
+5. Sur le caster, accepter la demande.
+6. Vérifier que l’image apparaît, sans audio, puis révoquer la session ou arrêter la diffusion.
 
 Les critères et les limites sont détaillés dans `docs/test-plan.md`.
 

@@ -23,7 +23,9 @@ Chaque PC exécute la même petite application Node.js :
 3. les agents échangent les messages de signalisation WebRTC par HTTP local ;
 4. les navigateurs établissent ensuite un flux vidéo WebRTC direct entre l’émetteur et le spectateur ;
 5. `getDisplayMedia` demande au système et au navigateur le choix explicite de l’écran ou de la fenêtre ;
-6. la capture est créée sans piste audio.
+6. la capture est créée sans piste audio ;
+7. l’état « diffusion disponible » est ajouté aux annonces UDP et à la liste des participants ;
+8. le caster conserve une capture et crée une connexion WebRTC indépendante pour chaque spectateur autorisé.
 
 Le prototype n’utilise donc pas de serveur distant pour le parcours local. Le serveur HTTP de chaque PC joue uniquement le rôle d’agent local et de relais de signalisation, pas de relais média.
 
@@ -35,11 +37,15 @@ PC-A / navigateur                         PC-B / navigateur
       |  API locale + agent UDP                  |  API locale + agent UDP
       |------ découverte UDP sur le LAN ---------|
       |                                          |
+      |-- diffusion disponible ------------->    |
+      |<-- demande de consultation ----------    |
       |-- offre WebRTC -> agent B -> file locale |
       |<- réponse WebRTC <- agent B <- navigateur|
       |                                          |
       |========= flux vidéo WebRTC direct ======|
 ```
+
+Une diffusion peut être active sans spectateur. Chaque nouvelle demande est présentée au caster ; après acceptation, une connexion et une session sont créées pour ce spectateur uniquement. Une révocation ou un arrêt envoie une notification de fin et ferme la connexion concernée sans arrêter les autres spectateurs.
 
 ## Limites connues
 
@@ -49,6 +55,7 @@ PC-A / navigateur                         PC-B / navigateur
 - La signalisation n’est pas authentifiée dans cet incrément ; elle ne doit pas être exposée à Internet.
 - Le flux direct peut échouer si les pare-feu, profils réseau ou politiques navigateur bloquent le trafic local.
 - Aucune capacité de relais, de mesure de performance ou de bascule Internet n’est prétendue fonctionnelle.
+- L’annonce d’une diffusion ne vaut pas autorisation : le pair doit être autorisé et le caster doit accepter la demande avant l’ouverture du média.
 - Le test de connectivité TCP de l’agent ne suffit pas à prouver qu’un flux WebRTC peut passer : le média utilise aussi des candidats UDP temporaires et des états ICE. Le diagnostic doit distinguer ces niveaux et ne doit pas conclure à un besoin d’Internet uniquement à partir d’un échec WebRTC.
 
 ## Évolution éventuelle

@@ -30,7 +30,7 @@
 26. Le bouton « Plein écran » fonctionne avec l’API native lorsqu’elle est disponible et bascule vers le mode plein écran intégré lorsqu’elle est refusée ou indisponible.
 27. Le mode de débogage affiche les interfaces candidates, l’adresse annoncée, les ports, les pairs et la distinction TCP/WebRTC sans exposer le contenu vidéo.
 28. Le parcours user flow est testable de l’ouverture à l’arrêt, y compris refus, changement réseau, perte d’Internet avec LAN maintenu et arrêt natif.
-29. Le parcours émetteur sans spectateur, l’acceptation ou le refus de nouvelles demandes, la révocation d’un spectateur et l’affichage multi-spectateurs sont explicitement suivis comme scénarios à implémenter avant une version métier.
+29. Le caster peut démarrer une diffusion sans spectateur, annoncer sa disponibilité, accepter ou refuser une demande, afficher le nombre et la liste des spectateurs, révoquer une session précise et arrêter toutes les sessions.
 
 ## Tests locaux reproductibles
 
@@ -54,6 +54,15 @@
 - partager une fenêtre et vérifier la vidéo ;
 - vérifier qu’aucune piste audio n’est créée ;
 - arrêter la session depuis l’émetteur.
+
+### Parcours casting multi-spectateurs
+
+- sur le caster, démarrer une diffusion sans sélectionner de pair et vérifier le rôle `ÉMETTEUR · CAST` ;
+- sur le streamer, attendre l’annonce `Diffusion disponible`, demander le flux et vérifier que la demande apparaît côté caster ;
+- accepter puis refuser deux demandes distinctes ;
+- accepter deux spectateurs et vérifier le compteur, la liste et le schéma caster → spectateurs ;
+- révoquer un seul spectateur et vérifier que l’autre session continue ;
+- arrêter la diffusion et vérifier la disparition de l’annonce sur le LAN et la fermeture de toutes les sessions.
 
 ## Matrice à exécuter réellement
 
@@ -104,3 +113,4 @@ Ces mesures ne sont pas déclarées réalisées tant qu’elles n’ont pas ét�
 - jumelage : autorisation, persistance de la clé publique et statut du pair vérifiés par `npm run profile-test` ; parcours complet sur deux PC et rotation de clé restent à exécuter.
 - expiration : un signal horodaté à plus de 30 secondes est rejeté par `npm run profile-test`.
 - capture Electron : test interactif Windows à exécuter après installation ; la sélection doit afficher les fenêtres/écrans et la session doit recevoir une piste vidéo.
+- casting multi-spectateurs : implémentation locale vérifiée par `npm run check`, `npm run smoke` et `npm run ui-test` ; parcours physique Windows–Windows, deux spectateurs simultanés et révocation sélective restent à exécuter et consigner.

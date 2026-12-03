@@ -75,7 +75,7 @@ Cette précondition concerne l’autorisation d’échanger un flux ; elle ne do
 - L’utilisateur peut révoquer l’accès d’un spectateur ; cette révocation devra arrêter la session active concernée et être visible dans les logs.
 - L’interface affiche le nombre et la liste des spectateurs connectés, ainsi qu’une représentation simple du PC émetteur et des PC qui consultent son flux.
 
-Ces capacités de diffusion sans destinataire, de demandes entrantes et de gestion multi-spectateurs sont des exigences de la cible produit. Le PoC actuel sait partager vers un pair sélectionné et accepter une demande, mais ne doit pas être décrit comme couvrant toute cette cible tant que ces scénarios n’ont pas été implémentés et testés.
+Ces capacités sont maintenant implémentées dans la branche `feat/casting-session-management` : l’annonce de diffusion, les demandes entrantes, l’acceptation ou le refus, le suivi multi-spectateurs et la révocation sélective sont couverts par le code et les tests locaux. Le parcours Windows–Windows sur deux installations réelles, avec deux spectateurs simultanés, reste à exécuter avant de déclarer cette tranche validée.
 
 #### Parcours du spectateur — streamer
 
