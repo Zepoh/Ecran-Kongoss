@@ -9,7 +9,14 @@ assert.match(app, /webkitRequestFullscreen/);
 assert.match(app, /toggleFullscreen\(video, wrapper\)/);
 assert.match(app, /fullscreen-entered-native/);
 assert.match(app, /network-diagnostics-requested/);
+assert.match(app, /startCasting/);
+assert.match(app, /stream-request/);
+assert.match(app, /acceptCastRequest/);
+assert.match(app, /stopCasting/);
+assert.match(app, /castTopologyEl/);
 assert.match(html, /\.stream\.fullscreen-fallback/);
 assert.match(html, /Mode débogage réseau/);
+assert.match(html, /Démarrer une diffusion/);
+assert.match(html, /cast-overview/);
 
 console.log("UI behavior checks passed: native fullscreen and fallback are wired.");

@@ -50,7 +50,7 @@ function waitForListening(child) {
 function sendDiscoveryAnnouncement() {
   return new Promise((resolve, reject) => {
     const socket = dgram.createSocket("udp4");
-    const payload = Buffer.from(JSON.stringify({ kind: "ecran-kongoss/peer", id: "smoke-peer", name: "Smoke-Peer", host: "127.0.0.1", port: 47992, publicKey: "smoke-public-key" }));
+    const payload = Buffer.from(JSON.stringify({ kind: "ecran-kongoss/peer", id: "smoke-peer", name: "Smoke-Peer", host: "127.0.0.1", port: 47992, publicKey: "smoke-public-key", casting: true, castSource: "Écran de test" }));
     socket.send(payload, discoveryPort, "127.0.0.1", (error) => {
       socket.close();
       if (error) reject(error); else resolve();
@@ -76,7 +76,33 @@ try {
   await new Promise((resolve) => setTimeout(resolve, 250));
   const discovered = await request(httpPort, "/api/peers");
   assert.equal(discovered.status, 200);
-  assert.ok(discovered.body.peers.some((peer) => peer.name === "Smoke-Peer"), JSON.stringify(discovered.body));
+  assert.ok(discovered.body.peers.some((peer) => peer.name === "Smoke-Peer" && peer.casting === true && peer.castSource === "Écran de test"), JSON.stringify(discovered.body));
+  const castState = await request(httpPort, "/api/cast-state");
+  assert.equal(castState.status, 404);
+  const castStateResponse = await new Promise((resolve, reject) => {
+    const req = http.request({ host: "127.0.0.1", port: httpPort, path: "/api/cast-state", method: "POST", headers: { "Content-Type": "application/json" } }, (res) => {
+      let body = "";
+      res.setEncoding("utf8");
+      res.on("data", (chunk) => { body += chunk; });
+      res.on("end", () => resolve({ status: res.statusCode, body: JSON.parse(body) }));
+    });
+    req.on("error", reject);
+    req.end(JSON.stringify({ active: true, source: "Source locale de test" }));
+  });
+  assert.equal(castStateResponse.status, 200);
+  assert.equal((await request(httpPort, "/api/peers")).body.peers.find((peer) => peer.self)?.casting, true);
+  const castStopResponse = await new Promise((resolve, reject) => {
+    const req = http.request({ host: "127.0.0.1", port: httpPort, path: "/api/cast-state", method: "POST", headers: { "Content-Type": "application/json" } }, (res) => {
+      let body = "";
+      res.setEncoding("utf8");
+      res.on("data", (chunk) => { body += chunk; });
+      res.on("end", () => resolve({ status: res.statusCode, body: JSON.parse(body) }));
+    });
+    req.on("error", reject);
+    req.end(JSON.stringify({ active: false }));
+  });
+  assert.equal(castStopResponse.status, 200);
+  assert.equal((await request(httpPort, "/api/peers")).body.peers.find((peer) => peer.self)?.casting, false);
   await new Promise((resolve) => setTimeout(resolve, 7000));
   const expired = await request(httpPort, "/api/peers");
   assert.equal(expired.status, 200);
