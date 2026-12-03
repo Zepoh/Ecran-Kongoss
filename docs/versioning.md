@@ -6,6 +6,18 @@ Le dépôt de développement se trouve dans `D:\Projets\ecran-kongoss-developpem
 
 Le dépôt doit rester léger : ne pas versionner `node_modules/`, les journaux, les captures temporaires, les secrets ou les artefacts générés. Les livrables utiles sont conservés dans `outputs/` uniquement lorsqu’ils sont explicitement destinés à être remis.
 
+## Version applicative et installateurs
+
+Écran-Kongoss utilise une version de type SemVer pendant le PoC :
+
+- `0.2.1` : correction ciblée sans nouveau parcours utilisateur ;
+- `0.3.0` : évolution fonctionnelle importante, par exemple une étape du multibureau Windows ;
+- `1.0.0` : première version considérée comme stable pour la diffusion.
+
+Une modification importante doit augmenter au minimum le numéro mineur. La version de référence est celle de `package.json`; la version racine de `package-lock.json` doit rester alignée. Elle est aussi exposée par `/api/info` et affichée dans le pied de page de l’application.
+
+Chaque installateur Windows est généré après les tests et porte cette version dans son nom, par exemple `Écran-Kongoss Setup 0.2.0.exe`. Il ne faut pas renommer manuellement un ancien fichier : il faut modifier la version, reconstruire l’installateur et conserver le commit correspondant.
+
 ## Branches
 
 - `main` : état intégrable et vérifié ;

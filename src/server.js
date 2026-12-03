@@ -8,6 +8,8 @@ import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const publicDir = path.join(__dirname, "public");
+const packageInfo = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "package.json"), "utf8"));
+const APP_VERSION = packageInfo.version;
 
 function defaultProfilePath() {
   const configDirectory = process.platform === "win32"
@@ -529,7 +531,7 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
   try {
     if (LOCAL_ONLY_PATHS.has(url.pathname) && !isLoopbackRequest(req)) return json(res, 403, { error: "Cette ressource est disponible uniquement sur la machine locale." });
-    if (req.method === "GET" && url.pathname === "/api/info") return json(res, 200, { id: peerId, name: peerName, host: advertisedHost, port: HTTP_PORT, casting: castState.active, castSource: castState.source });
+    if (req.method === "GET" && url.pathname === "/api/info") return json(res, 200, { id: peerId, name: peerName, version: APP_VERSION, host: advertisedHost, port: HTTP_PORT, casting: castState.active, castSource: castState.source });
     if (req.method === "GET" && url.pathname === "/api/diagnostics") {
       refreshAdvertisedInterface();
       return json(res, 200, {

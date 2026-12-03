@@ -21,6 +21,7 @@ const debugRefreshEl = document.querySelector("#debug-refresh");
 const debugOutputEl = document.querySelector("#debug-output");
 const debugSectionEl = document.querySelector("#debug-section");
 const identityNameEl = document.querySelector("#identity-name");
+const appVersionEl = document.querySelector("#app-version");
 const diagnosticLocalEl = document.querySelector("#diagnostic-local");
 const diagnosticInterfaceEl = document.querySelector("#diagnostic-interface");
 const diagnosticPeersEl = document.querySelector("#diagnostic-peers");
@@ -824,6 +825,7 @@ async function init() {
   logActivity("browser-ready", { host: identity.host, port: identity.port });
   nameEl.value = identity.name;
   if (identityNameEl) identityNameEl.textContent = identity.name;
+  if (appVersionEl) appVersionEl.textContent = `v${identity.version || "inconnue"}`;
   renderCastOverview();
   await refreshPeers();
   setInterval(refreshPeers, 2000);
