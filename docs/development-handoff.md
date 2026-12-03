@@ -1,0 +1,60 @@
+# Reprise du développement — 3 décembre 2026
+
+## Projet et environnement
+
+- Dépôt : https://github.com/Zepoh/Ecran-Kongoss
+- Dossier : `D:\Projets\ecran-kongoss-developpement`.
+- Version de cette livraison : **0.2.1**.
+- Installeur local : `dist\Écran-Kongoss Setup 0.2.1.exe` (les artefacts dist sont ignorés par Git ; un git pull ne les télécharge pas).
+- Branche d’intégration courante de cette tranche UI : `codex/ui-figma-shell-and-diagnostics`.
+- Branche de correction : `codex/fix-responsive-layout`, créée depuis `codex/release-0.2.0`.
+- Préserver le dossier non suivi `test utilisateur/` : il appartient à l’utilisateur.
+
+## Références
+
+Lire la documentation locale, notamment README.md, docs/architecture.md, docs/roadmap.md, docs/versioning.md et docs/decisions/. Ne pas traiter une proposition ou une expérimentation comme une décision validée.
+
+Documents Google Docs de référence actifs :
+
+1. Note conceptuelle V0.5 : https://docs.google.com/document/d/1xm95OGCi78DCpZFxSEazTlKSCyF2yNWmKXT09IDFER0/edit
+2. Présentation : https://docs.google.com/document/d/1BeS6k74qWzJ2B_lGl-7wLJ6bl4tuCK3i0x22q5wVG_c/edit
+3. Glossaire : https://docs.google.com/document/d/1c-uAPGL-63s4OZ3Ja7mmPi_yDn1lhLwEmGU2nH04854/edit
+4. Registre des décisions : https://docs.google.com/document/d/1VTRNSMmjuVf8YnotV2usQTdaThKZsrjG6eNxXAO58oo/edit
+
+Dossier Drive : https://drive.google.com/drive/folders/1ll8fNfojeoSQTaZ5X_RMHVSiCYfsxtIM
+Maquette Figma : https://www.figma.com/design/ZK227NiruCsdlTemfuBzq0/Ecran-Kongoss?node-id=0-1
+
+## Produit et parcours validé par l’utilisateur
+
+Écran-Kongoss est LAN First, Internet When Necessary. Le noyau couvre découverte, autorisation, capture d’écran/fenêtre et consultation vidéo sans audio. Electron est approuvé pour la distribution Windows ; préserver l’interopérabilité protocolaire avec Linux. Les premiers tests réels se font Windows–Windows.
+
+Un émetteur démarre une diffusion même sans spectateur. Il accepte ou refuse chaque demande de consultation, voit le nombre et la liste des spectateurs ainsi qu’un schéma et peut révoquer leur accès. Le spectateur demande un flux annoncé par un pair autorisé. La découverte n’accorde aucun accès à l’écran. Les noms et préférences doivent survivre aux rechargements et aux mises à jour.
+
+Les logs concernent les deux rôles, restent locaux, s’exportent volontairement et expirent après 24 h. Les diagnostics doivent distinguer découverte UDP, disponibilité TCP et transport WebRTC. Une connectivité TCP réussie ne valide pas le flux vidéo.
+
+## Historique utile
+
+Le flux a fonctionné dans les deux sens et a été observé fluide par l’utilisateur avec le premier parcours. La tranche de gestion de diffusion/multi-spectateurs a ensuite rencontré des problèmes réels. Les derniers problèmes réseau concernaient des adresses périmées, des cartes VPN et des identités différentes à une adresse annoncée. Ne jamais coder un correctif pour une seule adresse privée. Ne jamais remplacer silencieusement l’identité autorisée par celle du service qui répond.
+
+Le nouvel installateur Electron avait initialement une capture « Not supported », corrigée par un gestionnaire explicite de sélection de source. Le plein écran a connu plusieurs régressions : conserver un essai réel dans le plan de test. Ne pas déclarer les tests inter-PC ou hors Internet réussis sur la seule base de tests unitaires.
+
+La version 0.2.0 a repris les couleurs et la coque visuelle Figma tout en conservant le parcours métier existant. L’utilisateur a signalé un rendu incorrect. La 0.2.1 corrige la grille (titre comprimé/bouton étiré), la fausse barre de fenêtre, l’aide et le statut réseau trop affirmatif. Voir docs/ui-review-0.2.1.md. Le menu natif Electron est masqué par défaut (Alt le rappelle), la vraie barre Windows reste présente.
+
+## Vérifications et limites
+
+- `npm test` couvre syntaxe, smoke, protocole de diffusion, cycle agent, script installateur, profils/logs et assertions structurelles UI.
+- `.\node_modules\.bin\electron.cmd test/visual-layout.cjs` contrôle cinq largeurs dans Electron avec des participants fictifs et produit des captures dans work/ui-review/.
+- `npm run package:windows` génère l’installeur NSIS local.
+- Les captures vérifient la disposition, pas les états d’une session réseau réelle.
+- Installation, réception vidéo, demandes, révocation et plein écran sur les deux installations 0.2.1 restent à vérifier avec l’utilisateur.
+- Le paquet n’est pas signé. La mesure mémoire, les tests Linux, le fonctionnement hors Internet reproductible et le durcissement sécurité restent dans la feuille de route.
+
+## Règles de travail
+
+Une fonctionnalité importante a sa branche dédiée, ses commits ciblés et une fusion en fin de développement. Ne pas laisser des changements terminés non commités. Pousser les avancées sur le dépôt distant. Incrémenter la version pour chaque livraison significative : patch pour correctifs, mineur pour évolution importante. La version doit figurer dans le setup, le titre, le pied de page et les logs de démarrage navigateur.
+
+Ne pas oublier **MW — multibureau Windows** dans l’expérience cible et les plans d’attaque. C’est une expérimentation future, pas une fonctionnalité livrée. Export/import sûr de configuration et OCR à la demande sont aussi inscrits plus tard dans la roadmap. Audio et Relay Mode restent hors noyau.
+
+## Prochaine action
+
+Attendre le retour de l’utilisateur après installation 0.2.1 sur le rendu et le parcours. En cas d’échec, collecter version et logs récents des deux PC, vérifier leur identité et leur adresse actuelles avant de modifier la signalisation. Continuer la roadmap avec des étapes courtes et vérifiées ; ne pas ajouter d’éléments visuels sans contrôler le rendu réel.

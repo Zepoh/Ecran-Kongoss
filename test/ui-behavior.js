@@ -19,8 +19,8 @@ assert.match(html, /Mode débogage réseau/);
 assert.match(html, /Démarrer une diffusion/);
 assert.match(html, /cast-overview/);
 assert.match(html, /diagnostic-local/);
-assert.match(html, /Réseau local connecté/);
-assert.match(html, /Deux accords, deux protections/);
+assert.match(html, /Recherche des participants/);
+assert.match(html, /Comment autoriser un partage/);
 assert.match(html, /Participants découverts sur le LAN/);
 
 console.log("UI behavior checks passed: Figma-inspired shell, diagnostic panel and fullscreen are wired.");

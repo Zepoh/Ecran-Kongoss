@@ -21,6 +21,7 @@ const debugRefreshEl = document.querySelector("#debug-refresh");
 const debugOutputEl = document.querySelector("#debug-output");
 const debugSectionEl = document.querySelector("#debug-section");
 const identityNameEl = document.querySelector("#identity-name");
+const appVersionEl = document.querySelector("#app-version");
 const diagnosticLocalEl = document.querySelector("#diagnostic-local");
 const diagnosticInterfaceEl = document.querySelector("#diagnostic-interface");
 const diagnosticPeersEl = document.querySelector("#diagnostic-peers");
@@ -695,6 +696,10 @@ async function pollSignals() {
 async function refreshPeers() {
   try {
     const { peers } = await api("/api/peers");
+    const remoteCount = peers.filter((peer) => !peer.self).length;
+    document.querySelector("#network-state").textContent = remoteCount
+      ? `${remoteCount} participant(s) découvert(s)`
+      : "Aucun autre participant découvert";
     peerRecords.clear();
     for (const peer of peers) {
       peerNames.set(peer.id, peer.name);
@@ -750,6 +755,7 @@ async function refreshPeers() {
     else if (!statusEl.classList.contains("error")) setStatus(`${peers.length - 1} participant(s) découvert(s) sur le LAN.`);
   } catch (error) {
     setStatus(`Agent local indisponible : ${error.message}`, true);
+    document.querySelector("#network-state").textContent = "Agent local indisponible";
   }
 }
 
@@ -815,15 +821,20 @@ async function downloadLogs() {
 copyLogsEl.onclick = copyLogs;
 document.querySelector("#download-logs").onclick = downloadLogs;
 debugToggleEl.onclick = toggleDebugMode;
+document.querySelector('a[href="#debug-section"]').onclick = () => {
+  if (debugSectionEl.classList.contains("hidden")) toggleDebugMode();
+};
 debugRefreshEl.onclick = refreshDiagnostics;
 startCastEl.onclick = startCasting;
 stopCastEl.onclick = () => stopCasting("user");
 
 async function init() {
   identity = await api("/api/info");
-  logActivity("browser-ready", { host: identity.host, port: identity.port });
+  logActivity("browser-ready", { host: identity.host, port: identity.port, version: identity.version });
   nameEl.value = identity.name;
   if (identityNameEl) identityNameEl.textContent = identity.name;
+  if (appVersionEl) appVersionEl.textContent = `v${identity.version || "inconnue"}`;
+  document.title = `Écran-Kongoss · v${identity.version || "inconnue"}`;
   renderCastOverview();
   await refreshPeers();
   setInterval(refreshPeers, 2000);
