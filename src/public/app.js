@@ -5,6 +5,14 @@ const requestsEl = document.querySelector("#requests");
 const requestsSection = document.querySelector("#requests-section");
 const streamsEl = document.querySelector("#streams");
 const streamsSection = document.querySelector("#streams-section");
+const castOverviewEl = document.querySelector("#cast-overview");
+const castOverviewStatusEl = document.querySelector("#cast-overview-status");
+const castOverviewSourceEl = document.querySelector("#cast-overview-source");
+const castViewersEl = document.querySelector("#cast-viewers");
+const castTopologyEl = document.querySelector("#cast-topology");
+const startCastEl = document.querySelector("#start-cast");
+const stopCastEl = document.querySelector("#stop-cast");
+const castStateEl = document.querySelector("#cast-state");
 const roleEl = document.querySelector("#role");
 const copyLogsEl = document.querySelector("#copy-logs");
 const logsStatusEl = document.querySelector("#logs-status");
@@ -14,16 +22,19 @@ const debugOutputEl = document.querySelector("#debug-output");
 const debugSectionEl = document.querySelector("#debug-section");
 const connections = new Map();
 const pendingCandidates = new Map();
-const pendingShares = new Map();
+const pendingViewerRequests = new Map();
 const requests = new Map();
+const castRequests = new Map();
 const localShares = new Map();
 const peerNames = new Map();
+const peerRecords = new Map();
 const connectivityResults = new Map();
 const qualityMonitors = new Map();
 const stoppingShares = new Set();
 let debugTimer;
 let identity;
 let peerListSignature = "";
+let activeCast = null;
 
 const escapeHtml = (value) => String(value).replace(/[&<>'"]/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" }[character]));
 
@@ -58,7 +69,7 @@ function fullscreenDetails(wrapper) {
 }
 
 function updateRole() {
-  const sending = localShares.size > 0;
+  const sending = Boolean(activeCast);
   const receiving = streamsEl.querySelectorAll("[data-stream]").length > 0;
   const role = sending && receiving ? "ÉMETTEUR + RÉCEPTEUR" : sending ? "ÉMETTEUR · CAST" : receiving ? "RÉCEPTEUR · STREAM" : "AUCUN PARTAGE";
   const roleClass = sending && receiving ? "both" : sending ? "emitter" : receiving ? "receiver" : "none";
@@ -66,9 +77,43 @@ function updateRole() {
   roleEl.textContent = `Rôle actuel : ${role}`;
 }
 
-function signal(toPeerId, sessionId, type, payload) {
+function updateStreamsVisibility() {
+  streamsSection.classList.toggle("hidden", !activeCast && streamsEl.children.length === 0);
+}
+
+function renderCastOverview() {
+  const active = Boolean(activeCast);
+  castOverviewEl.classList.toggle("hidden", !active);
+  stopCastEl.classList.toggle("hidden", !active);
+  startCastEl.classList.toggle("hidden", active);
+  if (!active) {
+    castStateEl.textContent = "Aucune diffusion locale active.";
+    castViewersEl.innerHTML = "";
+    castTopologyEl.innerHTML = "";
+    updateStreamsVisibility();
+    updateRole();
+    return;
+  }
+
+  const viewers = [...activeCast.viewers.values()];
+  castStateEl.textContent = viewers.length
+    ? `Diffusion disponible · ${viewers.length} spectateur(s) connecté(s).`
+    : "Diffusion disponible · aucun spectateur connecté.";
+  castOverviewStatusEl.textContent = viewers.length
+    ? `${viewers.length} spectateur(s) connecté(s)`
+    : "Aucun spectateur connecté";
+  castOverviewSourceEl.textContent = `Source partagée : ${activeCast.sourceDescription}`;
+  castViewersEl.innerHTML = viewers.length
+    ? viewers.map(({ peerId }) => `<li>${escapeHtml(peerLabel(peerId))} — session active</li>`).join("")
+    : "<li>En attente d’une demande de consultation.</li>";
+  castTopologyEl.innerHTML = `<span class="topology-node emitter">${escapeHtml(identity?.name || "Ce PC")} · CAST</span>${viewers.map(({ peerId }) => `<span class="topology-arrow">→</span><span class="topology-node">${escapeHtml(peerLabel(peerId))} · STREAM</span>`).join("")}`;
+  updateStreamsVisibility();
+  updateRole();
+}
+
+function signal(toPeerId, sessionId, type, payload, metadata = {}) {
   if (type !== "candidate") logActivity("signal-sent", { type, sessionId, toPeerId });
-  return api("/api/signal", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ toPeerId, fromPeerId: identity.id, fromPeerName: identity.name, fromPeerHost: identity.host, fromPeerPort: identity.port, sessionId, type, payload }) });
+  return api("/api/signal", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ toPeerId, fromPeerId: identity.id, fromPeerName: identity.name, fromPeerHost: identity.host, fromPeerPort: identity.port, sessionId, type, payload, ...metadata }) });
 }
 
 function describeCaptureSource(stream) {
@@ -80,7 +125,53 @@ function describeCaptureSource(stream) {
 }
 
 function peerLabel(peerId) {
-  return document.querySelector(`[data-peer-name="${CSS.escape(peerId)}"]`)?.textContent.trim() || peerNames.get(peerId) || peerId;
+  return peerNames.get(peerId) || document.querySelector(`[data-peer-name="${CSS.escape(peerId)}"]`)?.textContent.trim() || peerId;
+}
+
+async function setCastState(active, source = null) {
+  return api("/api/cast-state", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ active, source }),
+  });
+}
+
+async function startCasting() {
+  if (activeCast) return;
+  const sessionId = crypto.randomUUID();
+  try {
+    if (!navigator.mediaDevices?.getDisplayMedia) throw new Error("La capture d’écran n’est pas disponible dans cette application.");
+    const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+    const sourceDescription = describeCaptureSource(stream);
+    activeCast = { sessionId, stream, sourceDescription, viewers: new Map(), stopping: false };
+    await setCastState(true, sourceDescription);
+    logActivity("cast-started", { role: "emitter", sessionId, source: sourceDescription });
+    const track = stream.getVideoTracks()[0];
+    track?.addEventListener("ended", () => stopCasting("native-browser-stop"), { once: true });
+    renderCastOverview();
+    await refreshPeers();
+    setStatus("Diffusion disponible. En attente de demandes de consultation.");
+  } catch (error) {
+    activeCast?.stream.getTracks().forEach((track) => track.stop());
+    activeCast = null;
+    renderCastOverview();
+    logActivity("cast-start-failed", { role: "emitter", sessionId, message: error.message || "Partage annulé" });
+    setStatus(error.message || "Diffusion annulée", true);
+  }
+}
+
+async function stopCasting(reason = "user") {
+  const cast = activeCast;
+  if (!cast || cast.stopping) return;
+  cast.stopping = true;
+  for (const sessionId of [...cast.viewers.keys()]) stopLocalShare(sessionId, `cast-${reason}`);
+  cast.stream.getTracks().forEach((track) => track.stop());
+  activeCast = null;
+  try { await setCastState(false); } catch (error) { logActivity("cast-state-update-failed", { active: false, message: error.message }); }
+  logActivity("cast-stopped", { role: "emitter", sessionId: cast.sessionId, reason });
+  renderCastOverview();
+  await refreshPeers();
+  setStatus(reason === "user" ? "Diffusion arrêtée." : "Diffusion arrêtée par la source native.");
 }
 
 function setFullscreenButtonState(wrapper) {
@@ -213,8 +304,8 @@ async function setPeerTrust(peerId, action) {
   }
 }
 
-function isSharingTo(peerId) {
-  return pendingShares.has(peerId) || Array.from(localShares.values()).some((share) => share.peerId === peerId);
+function isReceivingFrom(peerId) {
+  return Boolean(document.querySelector(`[data-stream][data-peer-id="${CSS.escape(peerId)}"]`));
 }
 
 function setSessionState(sessionId, message, error = false) {
@@ -311,7 +402,7 @@ function stopReceivedStream(sessionId, reason = "user", notifyPeer = true) {
   connections.get(sessionId)?.close();
   connections.delete(sessionId);
   wrapper?.remove();
-  if (!streamsEl.children.length) streamsSection.classList.add("hidden");
+  updateStreamsVisibility();
   updateRole();
 }
 
@@ -345,22 +436,23 @@ function addStream(peerId, sessionId, stream) {
   startQualityMonitor(sessionId, connections.get(sessionId));
   wrapper.querySelector("button.danger").onclick = () => stopReceivedStream(sessionId);
   streamsEl.append(wrapper);
+  updateStreamsVisibility();
   updateRole();
 }
 
-function addLocalShare(peerId, sessionId, stream, connection) {
-  streamsSection.classList.remove("hidden");
+function addLocalShare(peerId, sessionId, stream, connection, { stopTracks = true, viewer = false } = {}) {
   const wrapper = document.createElement("div");
   wrapper.className = "stream";
   wrapper.dataset.localStream = sessionId;
   wrapper.dataset.peerId = peerId;
-  const sourceDescription = describeCaptureSource(stream);
-  wrapper.innerHTML = `<span><span class="role-badge emitter">↑ ÉMETTEUR · CAST</span><strong>Partage actif vers ${escapeHtml(peerLabel(peerId))}</strong><div class="share-source">Source partagée : ${escapeHtml(sourceDescription)}</div><div class="stream-state" data-session-state="${escapeHtml(sessionId)}">Connexion en cours — attente de l’acceptation.</div></span><button class="danger">Arrêter</button>`;
+  const sourceDescription = activeCast?.sourceDescription || describeCaptureSource(stream);
+  const title = viewer ? `Spectateur connecté : ${peerLabel(peerId)}` : `Partage actif vers ${peerLabel(peerId)}`;
+  wrapper.innerHTML = `<span><span class="role-badge emitter">↑ ÉMETTEUR · CAST</span><strong>${escapeHtml(title)}</strong><div class="share-source">Source partagée : ${escapeHtml(sourceDescription)}</div><div class="stream-state" data-session-state="${escapeHtml(sessionId)}">Connexion en cours — attente de l’acceptation.</div></span><button class="danger">Révoquer</button>`;
   wrapper.querySelector("button").onclick = () => stopLocalShare(sessionId);
   streamsEl.append(wrapper);
-  localShares.set(sessionId, { stream, connection, peerId });
-  pendingShares.delete(peerId);
-  updateRole();
+  localShares.set(sessionId, { stream, connection, peerId, stopTracks, viewer });
+  if (viewer) activeCast?.viewers.set(sessionId, { peerId, sessionId });
+  renderCastOverview();
 }
 
 function stopLocalShare(sessionId, reason = "user", notifyPeer = true) {
@@ -368,14 +460,13 @@ function stopLocalShare(sessionId, reason = "user", notifyPeer = true) {
   if (!share || stoppingShares.has(sessionId)) return;
   stoppingShares.add(sessionId);
   if (notifyPeer) signal(share.peerId, sessionId, "share-stopped", { reason }).catch(() => {});
-  logActivity("share-stopped", { role: "emitter", sessionId, peerId: share.peerId, reason });
-  share.stream.getTracks().forEach((track) => track.stop());
+  logActivity(share.viewer ? "viewer-session-stopped" : "share-stopped", { role: "emitter", sessionId, peerId: share.peerId, reason });
+  if (share.stopTracks) share.stream.getTracks().forEach((track) => track.stop());
   share.connection.close();
   localShares.delete(sessionId);
+  activeCast?.viewers.delete(sessionId);
   document.querySelector(`[data-local-stream="${CSS.escape(sessionId)}"]`)?.remove();
-  pendingShares.delete(share.peerId);
-  if (!streamsEl.children.length) streamsSection.classList.add("hidden");
-  updateRole();
+  renderCastOverview();
   refreshPeers();
   stoppingShares.delete(sessionId);
 }
@@ -426,48 +517,79 @@ function makeConnection(peerId, sessionId, role = "unknown") {
   return connection;
 }
 
-async function startShare(peerId) {
+async function requestStream(peerId) {
   const sessionId = crypto.randomUUID();
-  if (isSharingTo(peerId)) {
-    setStatus(`Un partage est déjà actif vers ${peerLabel(peerId)}.`);
+  const peer = peerRecords.get(peerId);
+  if (!peer?.casting) {
+    setStatus(`${peerLabel(peerId)} n’annonce pas de diffusion actuellement.`, true);
     return;
   }
-  pendingShares.set(peerId, sessionId);
+  if (pendingViewerRequests.has(peerId) || isReceivingFrom(peerId)) {
+    setStatus(`Une consultation est déjà en cours ou en attente avec ${peerLabel(peerId)}.`);
+    return;
+  }
+  pendingViewerRequests.set(peerId, sessionId);
   refreshPeers();
-  logActivity("share-requested", { role: "emitter", sessionId, peerId });
+  logActivity("stream-requested", { role: "receiver", sessionId, peerId });
   try {
-    const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
-    logActivity("screen-capture-started", { role: "emitter", sessionId, peerId });
-    const connection = makeConnection(peerId, sessionId, "emitter");
-    for (const track of stream.getVideoTracks()) track.addEventListener("ended", () => {
-      if (localShares.has(sessionId)) stopLocalShare(sessionId, "native-browser-stop");
-      else {
-        logActivity("screen-capture-ended", { role: "emitter", sessionId, peerId });
-        connection.close();
-      }
-    }, { once: true });
-    stream.getTracks().forEach((track) => connection.addTrack(track, stream));
-    const offer = await connection.createOffer();
-    await connection.setLocalDescription(offer);
-    await signal(peerId, sessionId, "offer", connection.localDescription);
-    addLocalShare(peerId, sessionId, stream, connection);
+    await signal(peerId, sessionId, "stream-request", { requestedAt: Date.now() });
     await refreshPeers();
     setStatus(`Demande envoyée à ${peerLabel(peerId)}. En attente de l’acceptation.`);
   } catch (error) {
-    pendingShares.delete(peerId);
+    pendingViewerRequests.delete(peerId);
     await refreshPeers();
-    logActivity("share-request-failed", { role: "emitter", sessionId, peerId, message: error.message || "Partage annulé" });
+    logActivity("stream-request-failed", { role: "receiver", sessionId, peerId, message: error.message || "Demande annulée" });
     setStatus(error.message || "Partage annulé", true);
   }
 }
 
+async function acceptCastRequest(sessionId, request) {
+  castRequests.delete(sessionId);
+  renderRequests();
+  if (!activeCast) {
+    await rejectCastRequest(sessionId, request, "La diffusion est terminée.");
+    return;
+  }
+  logActivity("stream-request-accepted", { role: "emitter", sessionId, peerId: request.fromPeerId });
+  try {
+    const connection = makeConnection(request.fromPeerId, sessionId, "emitter");
+    activeCast.stream.getTracks().forEach((track) => connection.addTrack(track, activeCast.stream));
+    const offer = await connection.createOffer();
+    await connection.setLocalDescription(offer);
+    await signal(request.fromPeerId, sessionId, "offer", connection.localDescription, { purpose: "cast-viewer" });
+    addLocalShare(request.fromPeerId, sessionId, activeCast.stream, connection, { stopTracks: false, viewer: true });
+    setStatus(`${peerLabel(request.fromPeerId)} consulte maintenant la diffusion.`);
+  } catch (error) {
+    connections.get(sessionId)?.close();
+    connections.delete(sessionId);
+    logActivity("stream-request-accept-failed", { role: "emitter", sessionId, peerId: request.fromPeerId, message: error.message });
+    setStatus(`Impossible d’accepter ${peerLabel(request.fromPeerId)} : ${error.message}`, true);
+  }
+}
+
+async function rejectCastRequest(sessionId, request, reason = "Refusé par l’émetteur") {
+  castRequests.delete(sessionId);
+  renderRequests();
+  logActivity("stream-request-rejected", { role: "emitter", sessionId, peerId: request.fromPeerId, reason });
+  signal(request.fromPeerId, sessionId, "stream-request-rejected", { reason }).catch(() => {});
+}
+
 function renderRequests() {
-  requestsSection.classList.toggle("hidden", requests.size === 0);
+  requestsSection.classList.toggle("hidden", requests.size === 0 && castRequests.size === 0);
   requestsEl.innerHTML = "";
+  for (const [sessionId, request] of castRequests) {
+    const row = document.createElement("div");
+    row.className = "request";
+    row.innerHTML = `<span><strong>${escapeHtml(peerLabel(request.fromPeerId))}</strong> demande à consulter ta diffusion.</span><span class="row"><button>Accepter</button><button class="secondary">Refuser</button></span>`;
+    row.querySelector("button").onclick = () => acceptCastRequest(sessionId, request);
+    row.querySelector("button.secondary").onclick = () => rejectCastRequest(sessionId, request);
+    requestsEl.append(row);
+  }
   for (const [sessionId, request] of requests) {
     const row = document.createElement("div");
     row.className = "request";
-    row.innerHTML = `<span><strong>${escapeHtml(peerLabel(request.fromPeerId))}</strong> souhaite partager un écran.</span><span class="row"><button>Accepter</button><button class="secondary">Refuser</button></span>`;
+    const label = request.purpose === "cast-viewer" ? "propose une diffusion" : "souhaite partager un écran";
+    row.innerHTML = `<span><strong>${escapeHtml(peerLabel(request.fromPeerId))}</strong> ${label}.</span><span class="row"><button>Accepter</button><button class="secondary">Refuser</button></span>`;
     row.querySelector("button").onclick = () => acceptRequest(sessionId, request);
     row.querySelector("button.secondary").onclick = () => {
       logActivity("share-request-rejected", { role: "receiver", sessionId, peerId: request.fromPeerId });
@@ -498,11 +620,31 @@ async function acceptRequest(sessionId, request) {
 
 async function handleSignal(message) {
   if (message.fromPeerName) peerNames.set(message.fromPeerId, message.fromPeerName);
+  if (message.type === "stream-request") {
+    if (!activeCast) {
+      signal(message.fromPeerId, message.sessionId, "stream-request-rejected", { reason: "Aucune diffusion active." }).catch(() => {});
+      logActivity("stream-request-rejected", { role: "emitter", sessionId: message.sessionId, peerId: message.fromPeerId, reason: "no-active-cast" });
+      return;
+    }
+    castRequests.set(message.sessionId, message);
+    logActivity("stream-request-received", { role: "emitter", sessionId: message.sessionId, peerId: message.fromPeerId });
+    renderRequests();
+    return;
+  }
+  if (message.type === "stream-request-rejected") {
+    pendingViewerRequests.delete(message.fromPeerId);
+    logActivity("stream-request-rejected", { role: "receiver", sessionId: message.sessionId, peerId: message.fromPeerId, reason: message.payload?.reason || "Refusé" });
+    await refreshPeers();
+    setStatus(`${peerLabel(message.fromPeerId)} a refusé la demande de consultation.`, true);
+    return;
+  }
   if (message.type === "offer") {
     if (!pendingCandidates.has(message.sessionId)) pendingCandidates.set(message.sessionId, []);
     requests.set(message.sessionId, message);
-    logActivity("share-request-received", { role: "receiver", sessionId: message.sessionId, peerId: message.fromPeerId });
+    pendingViewerRequests.delete(message.fromPeerId);
+    logActivity("offer-received", { role: "receiver", sessionId: message.sessionId, peerId: message.fromPeerId, purpose: message.purpose || "legacy" });
     renderRequests();
+    await refreshPeers();
     return;
   }
   const connection = connections.get(message.sessionId);
@@ -522,7 +664,8 @@ async function handleSignal(message) {
     setStatus(`${peerLabel(message.fromPeerId)} reçoit maintenant l’image.`);
   } else if (message.type === "share-stopped") {
     setStatus(`${peerLabel(message.fromPeerId)} a arrêté le partage.`);
-    stopReceivedStream(message.sessionId, message.payload?.reason || "remote", false);
+    if (localShares.has(message.sessionId)) stopLocalShare(message.sessionId, message.payload?.reason || "remote", false);
+    else stopReceivedStream(message.sessionId, message.payload?.reason || "remote", false);
   } else if (message.type === "candidate") {
     if (connection.remoteDescription) await connection.addIceCandidate(message.payload);
     else pendingCandidates.get(message.sessionId)?.push(message.payload);
@@ -541,8 +684,12 @@ async function pollSignals() {
 async function refreshPeers() {
   try {
     const { peers } = await api("/api/peers");
-    for (const peer of peers) peerNames.set(peer.id, peer.name);
-    const nextSignature = peers.map((peer) => `${peer.id}:${peer.name}:${peer.host}:${peer.port}`).sort().join("|");
+    peerRecords.clear();
+    for (const peer of peers) {
+      peerNames.set(peer.id, peer.name);
+      peerRecords.set(peer.id, peer);
+    }
+    const nextSignature = peers.map((peer) => `${peer.id}:${peer.name}:${peer.host}:${peer.port}:${peer.casting}:${peer.castSource || ""}:${peer.trusted}`).sort().join("|");
     if (nextSignature !== peerListSignature) {
       peerListSignature = nextSignature;
       logActivity("peer-list-changed", { count: peers.length - 1, peers: peers.filter((peer) => !peer.self).map((peer) => `${peer.name}@${peer.host}:${peer.port}`).join(", ") });
@@ -551,11 +698,17 @@ async function refreshPeers() {
     for (const peer of peers) {
       const row = document.createElement("div");
       row.className = "peer";
-      const peerAction = !peer.trusted
+      const peerAction = peer.self
+        ? ""
+        : !peer.trusted
         ? `<span class="share-disabled">Autorisez ce PC avant de partager</span>`
-        : isSharingTo(peer.id)
-        ? `<span class="share-active" role="status">↑ Partage actif vers ce PC</span>`
-        : `<button data-share-peer aria-label="Partager l’écran à ${escapeHtml(peer.name)}">Partager l’écran à ${escapeHtml(peer.name)}</button>`;
+        : peer.casting && isReceivingFrom(peer.id)
+        ? `<span class="share-active" role="status">↓ Consultation active</span>`
+        : peer.casting && pendingViewerRequests.has(peer.id)
+        ? `<span class="share-disabled" role="status">Demande de consultation en attente</span>`
+        : peer.casting
+        ? `<button data-request-stream aria-label="Demander le flux de ${escapeHtml(peer.name)}">Demander le flux de ${escapeHtml(peer.name)}</button>`
+        : `<span class="share-disabled">Ce PC ne diffuse pas actuellement</span>`;
       const connectivity = connectivityResults.get(peer.id);
       const connectivityStatus = connectivity
         ? `<span class="connectivity-status ${connectivity.ok ? "ok" : connectivity.pending ? "pending" : "error"}">${escapeHtml(connectivity.message)}</span>`
@@ -565,12 +718,13 @@ async function refreshPeers() {
         : `<button class="secondary" data-peer-trust="authorize">Autoriser ce PC</button>`;
       const trustStatus = peer.trusted ? "Pair autorisé" : "Non autorisé";
       const fingerprint = peer.fingerprint ? `<span class="peer-fingerprint">Empreinte : ${escapeHtml(peer.fingerprint)}</span>` : "";
-      const peerActions = `<span class="peer-actions">${trustAction}${peerAction}<button class="secondary" data-connectivity-test aria-label="Tester la connectivité avec ${escapeHtml(peer.name)}">Tester la connectivité</button>${connectivityStatus}</span>`;
+      const castStatus = peer.casting ? `<span class="share-active">Diffusion disponible${peer.castSource ? ` · ${escapeHtml(peer.castSource)}` : ""}</span>` : "";
+      const peerActions = peer.self ? "" : `<span class="peer-actions">${trustAction}${peerAction}<button class="secondary" data-connectivity-test aria-label="Tester la connectivité avec ${escapeHtml(peer.name)}">Tester la connectivité</button>${connectivityStatus}</span>`;
       row.innerHTML = peer.self
-        ? `<span data-peer-name="${escapeHtml(peer.id)}"><strong>${escapeHtml(peer.name)}</strong> (ce PC)</span><span class="muted">${escapeHtml(peer.host)}:${peer.port}</span>`
-        : `<span data-peer-name="${escapeHtml(peer.id)}"><strong>${escapeHtml(peer.name)}</strong><br><span class="muted">${escapeHtml(peer.host)}:${peer.port}</span><br><span class="peer-trust ${peer.trusted ? "trusted" : "untrusted"}">${trustStatus}</span> ${fingerprint}</span>${peerActions}`;
-      const shareButton = row.querySelector("[data-share-peer]");
-      if (shareButton) shareButton.onclick = () => startShare(peer.id);
+        ? `<span data-peer-name="${escapeHtml(peer.id)}"><strong>${escapeHtml(peer.name)}</strong> (ce PC)<br>${castStatus}</span><span class="muted">${escapeHtml(peer.host)}:${peer.port}</span>`
+        : `<span data-peer-name="${escapeHtml(peer.id)}"><strong>${escapeHtml(peer.name)}</strong><br><span class="muted">${escapeHtml(peer.host)}:${peer.port}</span><br>${castStatus}<br><span class="peer-trust ${peer.trusted ? "trusted" : "untrusted"}">${trustStatus}</span> ${fingerprint}</span>${peerActions}`;
+      const requestButton = row.querySelector("[data-request-stream]");
+      if (requestButton) requestButton.onclick = () => requestStream(peer.id);
       const trustButton = row.querySelector("[data-peer-trust]");
       if (trustButton) trustButton.onclick = () => setPeerTrust(peer.id, trustButton.dataset.peerTrust);
       const connectivityButton = row.querySelector("[data-connectivity-test]");
@@ -580,7 +734,8 @@ async function refreshPeers() {
       }
       peersEl.append(row);
     }
-    if (peers.length === 1) setStatus("Aucun autre participant découvert sur le LAN.");
+    if (activeCast) setStatus(activeCast.viewers.size ? `Diffusion active · ${activeCast.viewers.size} spectateur(s).` : "Diffusion disponible. En attente de demandes de consultation.");
+    else if (peers.length === 1) setStatus("Aucun autre participant découvert sur le LAN.");
     else if (!statusEl.classList.contains("error")) setStatus(`${peers.length - 1} participant(s) découvert(s) sur le LAN.`);
   } catch (error) {
     setStatus(`Agent local indisponible : ${error.message}`, true);
@@ -649,11 +804,14 @@ copyLogsEl.onclick = copyLogs;
 document.querySelector("#download-logs").onclick = downloadLogs;
 debugToggleEl.onclick = toggleDebugMode;
 debugRefreshEl.onclick = refreshDiagnostics;
+startCastEl.onclick = startCasting;
+stopCastEl.onclick = () => stopCasting("user");
 
 async function init() {
   identity = await api("/api/info");
   logActivity("browser-ready", { host: identity.host, port: identity.port });
   nameEl.value = identity.name;
+  renderCastOverview();
   await refreshPeers();
   setInterval(refreshPeers, 2000);
   setInterval(pollSignals, 250);

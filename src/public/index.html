@@ -30,6 +30,16 @@
       .connectivity-status.ok { color: #17643a; } .connectivity-status.error { color: #b3261e; } .connectivity-status.pending { color: #9a5b00; }
       .stream-state { color: #536271; font-size: .92rem; margin: 4px 0 8px; } .stream-state.error { color: #b3261e; }
       .quality { color: #536271; font-size: .86rem; margin: 4px 0 8px; } .quality.warning { color: #9a5b00; }
+      .cast-controls { margin-top: 12px; }
+      .cast-state { color: #536271; font-size: .9rem; }
+      .cast-overview { border: 1px solid #b9d8f5; background: #f3f9ff; border-radius: 8px; padding: 12px; margin: 0 0 12px; }
+      .cast-overview h3 { margin: 0 0 6px; font-size: 1rem; }
+      .cast-count { color: #07579a; font-weight: 700; }
+      .topology { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+      .topology-node { border: 1px solid #9fc7eb; border-radius: 8px; padding: 8px 10px; background: white; }
+      .topology-node.emitter { border-color: #1664c0; font-weight: 700; }
+      .topology-arrow { color: #1664c0; font-weight: 800; }
+      .viewer-list { margin: 6px 0 0; padding-left: 20px; }
       .video-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0 8px; }
       .stream.fullscreen-fallback { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 24px; margin: 0; overflow: auto; background: #101418; border: 0; border-radius: 0; }
       .stream.fullscreen-fallback > div { width: min(1400px, 100%); }
@@ -49,6 +59,11 @@
         <label for="name">Nom visible</label>
         <input id="name" maxlength="80" />
         <button id="save-name" class="secondary">Enregistrer</button>
+      </div>
+      <div class="row cast-controls">
+        <button id="start-cast">Démarrer une diffusion</button>
+        <button id="stop-cast" class="danger hidden">Arrêter ma diffusion</button>
+        <span id="cast-state" class="cast-state">Aucune diffusion locale active.</span>
       </div>
       <div class="logs">
         <button id="copy-logs" class="secondary">Copier les logs des dernières 24 h</button>
@@ -72,6 +87,13 @@
 
     <section id="streams-section" class="hidden">
       <h2>Sessions</h2>
+      <div id="cast-overview" class="cast-overview hidden">
+        <h3>Ma diffusion</h3>
+        <div id="cast-overview-status" class="cast-count"></div>
+        <div id="cast-overview-source" class="share-source"></div>
+        <ul id="cast-viewers" class="viewer-list"></ul>
+        <div id="cast-topology" class="topology" aria-label="Schéma du caster et des spectateurs"></div>
+      </div>
       <div id="streams"></div>
     </section>
 

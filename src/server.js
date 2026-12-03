@@ -37,6 +37,7 @@ const PEER_TTL_MS = 6500;
 const SIGNAL_TTL_MS = 30 * 1000;
 const peers = new Map();
 const signalQueues = [];
+let castState = { active: false, source: null };
 
 function safeLogDetails(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
@@ -114,6 +115,10 @@ function readRecentActivityLogs() {
 
 function validPeerName(value) {
   return typeof value === "string" && value.trim() ? value.trim().slice(0, 80) : null;
+}
+
+function validSourceDescription(value) {
+  return typeof value === "string" && value.trim() ? value.trim().slice(0, 180) : null;
 }
 
 function readSavedProfile(filePath) {
@@ -387,6 +392,8 @@ function rememberPeer(peer, event = "peer-learned") {
     host: peer.host,
     port: Number(peer.port),
     publicKey: peer.publicKey || peers.get(peer.id)?.publicKey || null,
+    casting: peer.casting === true,
+    castSource: validSourceDescription(peer.castSource),
     lastSeen: Date.now(),
   };
   if (!peers.has(nextPeer.id)) appendActivityLog(event, { peerId: nextPeer.id, peerName: nextPeer.name, host: nextPeer.host, port: nextPeer.port });
@@ -396,7 +403,7 @@ function rememberPeer(peer, event = "peer-learned") {
 function publicPeers() {
   cleanPeers();
   return [
-    { id: peerId, name: peerName, host: advertisedHost, port: HTTP_PORT, self: true, lastSeen: Date.now() },
+    { id: peerId, name: peerName, host: advertisedHost, port: HTTP_PORT, self: true, casting: castState.active, castSource: castState.source, lastSeen: Date.now() },
     ...Array.from(peers.values()).map((peer) => ({
       id: peer.id,
       name: peer.name,
@@ -405,6 +412,8 @@ function publicPeers() {
       self: false,
       trusted: isPeerTrusted(peer),
       fingerprint: peerFingerprint(peer.publicKey),
+      casting: peer.casting === true,
+      castSource: peer.castSource || null,
       lastSeen: peer.lastSeen,
     })),
   ];
@@ -511,6 +520,7 @@ const LOCAL_ONLY_PATHS = new Set([
   "/api/diagnostics",
   "/api/connectivity-test",
   "/api/peer-trust",
+  "/api/cast-state",
   "/api/signal",
   "/api/signals",
 ]);
@@ -519,7 +529,7 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
   try {
     if (LOCAL_ONLY_PATHS.has(url.pathname) && !isLoopbackRequest(req)) return json(res, 403, { error: "Cette ressource est disponible uniquement sur la machine locale." });
-    if (req.method === "GET" && url.pathname === "/api/info") return json(res, 200, { id: peerId, name: peerName, host: advertisedHost, port: HTTP_PORT });
+    if (req.method === "GET" && url.pathname === "/api/info") return json(res, 200, { id: peerId, name: peerName, host: advertisedHost, port: HTTP_PORT, casting: castState.active, castSource: castState.source });
     if (req.method === "GET" && url.pathname === "/api/diagnostics") {
       refreshAdvertisedInterface();
       return json(res, 200, {
@@ -541,6 +551,14 @@ const server = http.createServer(async (req, res) => {
         appendActivityLog("profile-name-saved", { name: peerName });
       }
       return json(res, 200, { id: peerId, name: peerName });
+    }
+    if (req.method === "POST" && url.pathname === "/api/cast-state") {
+      const body = await requestBody(req);
+      const active = body.active === true;
+      castState = { active, source: active ? validSourceDescription(body.source) : null };
+      appendActivityLog("cast-state-changed", { active, source: castState.source });
+      announce();
+      return json(res, 200, { active: castState.active, source: castState.source });
     }
     if (req.method === "POST" && url.pathname === "/api/peer-trust") {
       const body = await requestBody(req);
@@ -634,14 +652,14 @@ discovery.on("message", (buffer, rinfo) => {
     const message = JSON.parse(buffer.toString("utf8"));
     if (message.kind !== "ecran-kongoss/peer" || message.id === peerId) return;
     if (!message.host || !message.port || !message.publicKey) return;
-    rememberPeer({ id: message.id, name: message.name, host: message.host, port: message.port, publicKey: message.publicKey }, "peer-discovered");
+    rememberPeer({ id: message.id, name: message.name, host: message.host, port: message.port, publicKey: message.publicKey, casting: message.casting, castSource: message.castSource }, "peer-discovered");
   } catch {
     // Ignore unrelated UDP traffic on the discovery port.
   }
 });
 function announce() {
   refreshAdvertisedInterface();
-  const payload = Buffer.from(JSON.stringify({ kind: "ecran-kongoss/peer", id: peerId, name: peerName, host: advertisedHost, port: HTTP_PORT, publicKey }));
+  const payload = Buffer.from(JSON.stringify({ kind: "ecran-kongoss/peer", id: peerId, name: peerName, host: advertisedHost, port: HTTP_PORT, publicKey, casting: castState.active, castSource: castState.source }));
   for (const target of discoveryTargets()) discovery.send(payload, 0, payload.length, DISCOVERY_PORT, target);
   cleanPeers();
 }
