@@ -88,6 +88,10 @@ Ces capacités sont maintenant implémentées dans la branche `feat/casting-sess
 
 Le multibureau Windows est une expérience cible à expérimenter après le noyau de partage : proposer un espace ou un bureau dédié à Écran-Kongoss pour consulter les collègues sans perturber le travail local. Cette piste devra préciser les actions autorisées, le retour vers le bureau de travail, la gestion de plusieurs écrans et les limites d’interopérabilité avec Linux. Elle ne doit pas bloquer le PoC initial et ne doit pas être présentée comme implémentée avant un prototype Windows documenté.
 
+### Coque UI issue de la maquette Figma
+
+La branche `codex/ui-figma-shell-and-diagnostics` reprend les repères visuels utiles de la maquette Figma sans remplacer le parcours fonctionnel du PoC : navigation locale, rôles cast/stream, participants, sessions, confidentialité et diagnostic réseau réel. La validation inter-PC de ces états reste manuelle et devra être réalisée avec deux installations Windows.
+
 ## Phase 5 — Interopérabilité
 
 Valider dans cet ordre : Windows–Windows, Linux–Windows, Windows–Linux, puis Linux–Linux. Pour chaque combinaison, tester découverte, autorisation, écran, fenêtre, première image, arrêt natif, redémarrage et logs.

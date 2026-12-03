@@ -20,6 +20,10 @@ const debugToggleEl = document.querySelector("#debug-toggle");
 const debugRefreshEl = document.querySelector("#debug-refresh");
 const debugOutputEl = document.querySelector("#debug-output");
 const debugSectionEl = document.querySelector("#debug-section");
+const identityNameEl = document.querySelector("#identity-name");
+const diagnosticLocalEl = document.querySelector("#diagnostic-local");
+const diagnosticInterfaceEl = document.querySelector("#diagnostic-interface");
+const diagnosticPeersEl = document.querySelector("#diagnostic-peers");
 const connections = new Map();
 const pendingCandidates = new Map();
 const pendingViewerRequests = new Map();
@@ -241,9 +245,16 @@ function formatDiagnostics(report) {
   return lines.join("\n");
 }
 
+function renderDiagnosticSummary(report) {
+  if (diagnosticLocalEl) diagnosticLocalEl.textContent = `${report.local.name} · ${report.local.host}:${report.local.port}`;
+  if (diagnosticInterfaceEl) diagnosticInterfaceEl.textContent = `${report.selectedInterface.name} · ${report.selectedInterface.address}/${report.selectedInterface.netmask}`;
+  if (diagnosticPeersEl) diagnosticPeersEl.textContent = report.peers.length ? `${report.peers.length} participant(s)` : "Aucun participant";
+}
+
 async function refreshDiagnostics() {
   try {
     const report = await api("/api/diagnostics");
+    renderDiagnosticSummary(report);
     debugOutputEl.textContent = formatDiagnostics(report);
     logActivity("network-diagnostics-requested", { interfaceName: report.selectedInterface.name, host: report.selectedInterface.address, peerCount: report.peers.length });
   } catch (error) {
@@ -721,8 +732,8 @@ async function refreshPeers() {
       const castStatus = peer.casting ? `<span class="share-active">Diffusion disponible${peer.castSource ? ` · ${escapeHtml(peer.castSource)}` : ""}</span>` : "";
       const peerActions = peer.self ? "" : `<span class="peer-actions">${trustAction}${peerAction}<button class="secondary" data-connectivity-test aria-label="Tester la connectivité avec ${escapeHtml(peer.name)}">Tester la connectivité</button>${connectivityStatus}</span>`;
       row.innerHTML = peer.self
-        ? `<span data-peer-name="${escapeHtml(peer.id)}"><strong>${escapeHtml(peer.name)}</strong> (ce PC)<br>${castStatus}</span><span class="muted">${escapeHtml(peer.host)}:${peer.port}</span>`
-        : `<span data-peer-name="${escapeHtml(peer.id)}"><strong>${escapeHtml(peer.name)}</strong><br><span class="muted">${escapeHtml(peer.host)}:${peer.port}</span><br>${castStatus}<br><span class="peer-trust ${peer.trusted ? "trusted" : "untrusted"}">${trustStatus}</span> ${fingerprint}</span>${peerActions}`;
+        ? `<span data-peer-name="${escapeHtml(peer.id)}"><strong>${escapeHtml(peer.name)}</strong> <span class="muted">(ce PC)</span><span class="peer-meta">${escapeHtml(peer.host)}:${peer.port}</span><span class="peer-status">${castStatus}</span></span><span class="state-chip ok">Agent local</span>`
+        : `<span data-peer-name="${escapeHtml(peer.id)}"><strong>${escapeHtml(peer.name)}</strong><span class="peer-meta">${escapeHtml(peer.host)}:${peer.port}</span><span class="peer-status">${castStatus}<span class="peer-trust ${peer.trusted ? "trusted" : "untrusted"}">${trustStatus}</span> ${fingerprint}</span></span>${peerActions}`;
       const requestButton = row.querySelector("[data-request-stream]");
       if (requestButton) requestButton.onclick = () => requestStream(peer.id);
       const trustButton = row.querySelector("[data-peer-trust]");
@@ -746,6 +757,7 @@ async function saveName() {
   try {
     identity = await api("/api/profile", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: nameEl.value }) });
     nameEl.value = identity.name;
+    if (identityNameEl) identityNameEl.textContent = identity.name;
     logActivity("profile-name-saved", { name: identity.name });
     setStatus("Nom enregistré. Les participants seront mis à jour.");
   } catch (error) { setStatus(error.message, true); }
@@ -811,6 +823,7 @@ async function init() {
   identity = await api("/api/info");
   logActivity("browser-ready", { host: identity.host, port: identity.port });
   nameEl.value = identity.name;
+  if (identityNameEl) identityNameEl.textContent = identity.name;
   renderCastOverview();
   await refreshPeers();
   setInterval(refreshPeers, 2000);
