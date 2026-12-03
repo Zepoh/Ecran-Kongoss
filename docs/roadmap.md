@@ -56,6 +56,34 @@ Electron est une orientation de distribution Windows à expérimenter. Linux dev
 
 Le parcours utilisateur devra être décrit et testé de bout en bout : ouverture de l’application, identification du PC, découverte des participants, autorisation du pair, choix de la source, demande de partage, acceptation, première image, consultation, plein écran, arrêt et retour à l’état disponible. Les erreurs réseau, le refus de capture et l’arrêt depuis l’interface native devront avoir un parcours compréhensible et journalisé.
 
+### User flow détaillé après ouverture
+
+#### Précondition commune
+
+1. L’utilisateur ouvre Écran-Kongoss et vérifie le nom visible de son PC.
+2. Les deux PC doivent être sur un réseau local compatible.
+3. Chaque PC doit découvrir l’autre dans « Participants découverts sur le LAN ».
+4. Les utilisateurs doivent autoriser le pair avant qu’une session vidéo puisse être établie.
+
+Cette précondition concerne l’autorisation d’échanger un flux ; elle ne doit pas empêcher un utilisateur de préparer une diffusion locale avant qu’un spectateur soit connecté.
+
+#### Parcours de l’émetteur — caster
+
+- L’utilisateur peut démarrer une diffusion d’écran ou de fenêtre sans choisir immédiatement un PC spectateur.
+- Il choisit la source et voit clairement que son PC est en mode « ÉMETTEUR · CAST », même si aucun spectateur n’est encore connecté.
+- Pendant la diffusion, une nouvelle demande de consultation apparaît ; l’utilisateur peut l’accepter ou la refuser.
+- L’utilisateur peut révoquer l’accès d’un spectateur ; cette révocation devra arrêter la session active concernée et être visible dans les logs.
+- L’interface affiche le nombre et la liste des spectateurs connectés, ainsi qu’une représentation simple du PC émetteur et des PC qui consultent son flux.
+
+Ces capacités de diffusion sans destinataire, de demandes entrantes et de gestion multi-spectateurs sont des exigences de la cible produit. Le PoC actuel sait partager vers un pair sélectionné et accepter une demande, mais ne doit pas être décrit comme couvrant toute cette cible tant que ces scénarios n’ont pas été implémentés et testés.
+
+#### Parcours du spectateur — streamer
+
+- L’utilisateur voit qu’un PC autorisé signale une diffusion disponible.
+- Il demande à consulter ce flux ; la demande est présentée à l’émetteur.
+- Après acceptation, il reçoit l’image, voit la source, l’état, la qualité et le nom de l’émetteur.
+- Il peut entrer et sortir du plein écran, puis arrêter sa consultation.
+
 ### Expérience multibureau Windows (MW)
 
 Le multibureau Windows est une expérience cible à expérimenter après le noyau de partage : proposer un espace ou un bureau dédié à Écran-Kongoss pour consulter les collègues sans perturber le travail local. Cette piste devra préciser les actions autorisées, le retour vers le bureau de travail, la gestion de plusieurs écrans et les limites d’interopérabilité avec Linux. Elle ne doit pas bloquer le PoC initial et ne doit pas être présentée comme implémentée avant un prototype Windows documenté.

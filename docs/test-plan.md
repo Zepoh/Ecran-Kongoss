@@ -30,6 +30,7 @@
 26. Le bouton « Plein écran » fonctionne avec l’API native lorsqu’elle est disponible et bascule vers le mode plein écran intégré lorsqu’elle est refusée ou indisponible.
 27. Le mode de débogage affiche les interfaces candidates, l’adresse annoncée, les ports, les pairs et la distinction TCP/WebRTC sans exposer le contenu vidéo.
 28. Le parcours user flow est testable de l’ouverture à l’arrêt, y compris refus, changement réseau, perte d’Internet avec LAN maintenu et arrêt natif.
+29. Le parcours émetteur sans spectateur, l’acceptation ou le refus de nouvelles demandes, la révocation d’un spectateur et l’affichage multi-spectateurs sont explicitement suivis comme scénarios à implémenter avant une version métier.
 
 ## Tests locaux reproductibles
 
