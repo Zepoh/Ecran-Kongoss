@@ -115,3 +115,4 @@ Ces mesures ne sont pas déclarées réalisées tant qu’elles n’ont pas ét�
 - expiration : un signal horodaté à plus de 30 secondes est rejeté par `npm run profile-test`.
 - capture Electron : test interactif Windows à exécuter après installation ; la sélection doit afficher les fenêtres/écrans et la session doit recevoir une piste vidéo.
 - casting multi-spectateurs : implémentation locale vérifiée par `npm run check`, `npm run smoke`, `npm run casting-test` et `npm run ui-test` ; parcours physique Windows–Windows, deux spectateurs simultanés et révocation sélective restent à exécuter et consigner.
+- compte rendu de test manuel : `docs/manual-casting-test.md` ; il doit être rempli avant la fusion de la branche fonctionnelle.
