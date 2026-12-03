@@ -13,6 +13,7 @@ const temporaryDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "ecran-kongoss-
 const configurations = [
   { name: "Casting-A", httpPort: 47993, discoveryPort: 47995 },
   { name: "Casting-B", httpPort: 47994, discoveryPort: 47996 },
+  { name: "Casting-C", httpPort: 47997, discoveryPort: 47998 },
 ];
 const children = [];
 
@@ -113,47 +114,75 @@ try {
     ...config,
     ...JSON.parse(fs.readFileSync(path.join(temporaryDirectory, config.name, "identity-key.json"), "utf8")),
   }));
-  const infoA = (await request(configurations[0].httpPort, "/api/info")).body;
-  const infoB = (await request(configurations[1].httpPort, "/api/info")).body;
-  await announce(configurations[0].discoveryPort, identities[1], configurations[1]);
-  await announce(configurations[1].discoveryPort, identities[0], configurations[0]);
-  await waitForPeer(configurations[0].httpPort, infoB.id);
-  await waitForPeer(configurations[1].httpPort, infoA.id);
+  const infos = await Promise.all(configurations.map(async (config) => ({ config, info: (await request(config.httpPort, "/api/info")).body })));
+  for (const target of configurations) {
+    for (const source of identities) {
+      if (source.httpPort !== target.httpPort) await announce(target.discoveryPort, source, source);
+    }
+  }
+  for (const target of infos) {
+    for (const source of infos) {
+      if (source.info.id !== target.info.id) await waitForPeer(target.config.httpPort, source.info.id);
+    }
+  }
+  const infoA = infos[0].info;
+  const infoB = infos[1].info;
+  const infoC = infos[2].info;
 
-  assert.equal((await request(configurations[0].httpPort, "/api/peer-trust", "POST", { peerId: infoB.id, action: "authorize" })).status, 200);
+  for (const peer of [infoB, infoC]) assert.equal((await request(configurations[0].httpPort, "/api/peer-trust", "POST", { peerId: peer.id, action: "authorize" })).status, 200);
   assert.equal((await request(configurations[1].httpPort, "/api/peer-trust", "POST", { peerId: infoA.id, action: "authorize" })).status, 200);
+  assert.equal((await request(configurations[2].httpPort, "/api/peer-trust", "POST", { peerId: infoA.id, action: "authorize" })).status, 200);
 
   assert.equal((await request(configurations[0].httpPort, "/api/cast-state", "POST", { active: true, source: "Source de test" })).status, 200);
-  await announce(configurations[1].discoveryPort, identities[0], configurations[0], true);
-  const peersB = await waitForPeer(configurations[1].httpPort, infoA.id, (peer) => peer.casting === true);
-  assert.equal(peersB.find((peer) => peer.id === infoA.id)?.castSource, "Source de test");
+  for (const target of configurations.slice(1)) await announce(target.discoveryPort, identities[0], configurations[0], true);
+  for (const target of configurations.slice(1)) {
+    const peers = await waitForPeer(target.httpPort, infoA.id, (peer) => peer.casting === true);
+    assert.equal(peers.find((peer) => peer.id === infoA.id)?.castSource, "Source de test");
+  }
 
-  const sessionId = "casting-protocol-session";
+  const sessionB = "casting-protocol-session-b";
+  const sessionC = "casting-protocol-session-c";
   assert.equal((await request(configurations[1].httpPort, "/api/signal", "POST", {
     toPeerId: infoA.id,
     fromPeerId: infoB.id,
-    sessionId,
+    sessionId: sessionB,
+    type: "stream-request",
+    payload: { requestedAt: Date.now() },
+  })).status, 202);
+  assert.equal((await request(configurations[2].httpPort, "/api/signal", "POST", {
+    toPeerId: infoA.id,
+    fromPeerId: infoC.id,
+    sessionId: sessionC,
     type: "stream-request",
     payload: { requestedAt: Date.now() },
   })).status, 202);
   const received = await request(configurations[0].httpPort, "/api/signals");
-  assert.equal(received.body.messages[0]?.type, "stream-request");
-  assert.equal(received.body.messages[0]?.sessionId, sessionId);
+  const requests = received.body.messages.filter((message) => message.type === "stream-request");
+  assert.deepEqual(new Set(requests.map((message) => message.sessionId)), new Set([sessionB, sessionC]));
 
   assert.equal((await request(configurations[0].httpPort, "/api/signal", "POST", {
     toPeerId: infoB.id,
     fromPeerId: infoA.id,
-    sessionId,
+    sessionId: sessionB,
     type: "stream-request-rejected",
     payload: { reason: "test" },
   })).status, 202);
-  const rejected = await request(configurations[1].httpPort, "/api/signals");
-  assert.equal(rejected.body.messages[0]?.type, "stream-request-rejected");
+  assert.equal((await request(configurations[0].httpPort, "/api/signal", "POST", {
+    toPeerId: infoC.id,
+    fromPeerId: infoA.id,
+    sessionId: sessionC,
+    type: "stream-request-rejected",
+    payload: { reason: "test" },
+  })).status, 202);
+  assert.equal((await request(configurations[1].httpPort, "/api/signals")).body.messages[0]?.type, "stream-request-rejected");
+  assert.equal((await request(configurations[2].httpPort, "/api/signals")).body.messages[0]?.type, "stream-request-rejected");
 
   assert.equal((await request(configurations[0].httpPort, "/api/cast-state", "POST", { active: false })).status, 200);
-  await announce(configurations[1].discoveryPort, identities[0], configurations[0], false);
-  await waitForPeer(configurations[1].httpPort, infoA.id, (peer) => peer.casting === false);
-  console.log("Casting protocol OK: discovery, authorization, cast availability and request/rejection verified.");
+  for (const target of configurations.slice(1)) {
+    await announce(target.discoveryPort, identities[0], configurations[0], false);
+    await waitForPeer(target.httpPort, infoA.id, (peer) => peer.casting === false);
+  }
+  console.log("Casting protocol OK: discovery, authorization, availability and two independent viewer requests verified.");
 } finally {
   for (const child of children) child.kill();
   fs.rmSync(temporaryDirectory, { recursive: true, force: true });

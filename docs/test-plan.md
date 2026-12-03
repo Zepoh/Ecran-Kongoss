@@ -38,7 +38,7 @@
 
 - `npm run check` doit terminer sans erreur.
 - Le serveur doit démarrer sans téléchargement de dépendance.
-- `npm run casting-test` vérifie avec deux agents locaux la découverte, l’autorisation, l’annonce de casting et la demande/refus de consultation ; ce test ne remplace pas le média WebRTC entre deux PC physiques.
+- `npm run casting-test` vérifie avec trois agents locaux (un caster et deux demandeurs) la découverte, l’autorisation, l’annonce de casting et deux demandes indépendantes ; ce test ne remplace pas le média WebRTC entre deux PC physiques.
 
 ### Découverte avec deux instances
 
