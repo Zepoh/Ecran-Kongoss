@@ -75,6 +75,7 @@ if (!hasLock) {
       minWidth: 900,
       minHeight: 650,
       show: false,
+      autoHideMenuBar: true,
       webPreferences: {
         contextIsolation: true,
         nodeIntegration: false,
