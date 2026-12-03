@@ -26,5 +26,6 @@ La découverte d’une diffusion ne donne aucun accès au média. La signalisati
 
 - `npm run check` vérifie la syntaxe serveur et navigateur.
 - `npm run smoke` vérifie l’annonce d’un pair en casting et l’activation/désactivation de l’état local.
+- `npm run casting-test` vérifie avec deux agents locaux la découverte, l’autorisation et la signalisation de demande/refus.
 - `npm run ui-test` vérifie la présence des commandes de casting, des demandes et de la topologie.
 - Le test Windows–Windows avec deux installations doit encore confirmer la demande, l’acceptation, deux spectateurs simultanés, la révocation d’un seul spectateur et l’arrêt global.

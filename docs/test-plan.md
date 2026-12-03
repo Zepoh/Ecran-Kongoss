@@ -38,6 +38,7 @@
 
 - `npm run check` doit terminer sans erreur.
 - Le serveur doit démarrer sans téléchargement de dépendance.
+- `npm run casting-test` vérifie avec deux agents locaux la découverte, l’autorisation, l’annonce de casting et la demande/refus de consultation ; ce test ne remplace pas le média WebRTC entre deux PC physiques.
 
 ### Découverte avec deux instances
 
@@ -113,4 +114,4 @@ Ces mesures ne sont pas déclarées réalisées tant qu’elles n’ont pas ét�
 - jumelage : autorisation, persistance de la clé publique et statut du pair vérifiés par `npm run profile-test` ; parcours complet sur deux PC et rotation de clé restent à exécuter.
 - expiration : un signal horodaté à plus de 30 secondes est rejeté par `npm run profile-test`.
 - capture Electron : test interactif Windows à exécuter après installation ; la sélection doit afficher les fenêtres/écrans et la session doit recevoir une piste vidéo.
-- casting multi-spectateurs : implémentation locale vérifiée par `npm run check`, `npm run smoke` et `npm run ui-test` ; parcours physique Windows–Windows, deux spectateurs simultanés et révocation sélective restent à exécuter et consigner.
+- casting multi-spectateurs : implémentation locale vérifiée par `npm run check`, `npm run smoke`, `npm run casting-test` et `npm run ui-test` ; parcours physique Windows–Windows, deux spectateurs simultanés et révocation sélective restent à exécuter et consigner.
