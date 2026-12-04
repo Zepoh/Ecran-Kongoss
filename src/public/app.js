@@ -10,6 +10,9 @@ const castOverviewStatusEl = document.querySelector("#cast-overview-status");
 const castOverviewSourceEl = document.querySelector("#cast-overview-source");
 const castViewersEl = document.querySelector("#cast-viewers");
 const castTopologyEl = document.querySelector("#cast-topology");
+const castPreviewEl = document.querySelector("#cast-preview");
+const castResolutionEl = document.querySelector("#cast-resolution");
+const castFramerateEl = document.querySelector("#cast-framerate");
 const startCastEl = document.querySelector("#start-cast");
 const stopCastEl = document.querySelector("#stop-cast");
 const castStateEl = document.querySelector("#cast-state");
@@ -22,8 +25,21 @@ const debugToggleEl = document.querySelector("#debug-toggle");
 const debugRefreshEl = document.querySelector("#debug-refresh");
 const debugOutputEl = document.querySelector("#debug-output");
 const debugDetailsEl = document.querySelector("#debug-details");
+const networkLinkTypeEl = document.querySelector("#network-link-type");
+const networkSsidEl = document.querySelector("#network-ssid");
+const networkInterfaceIconEl = document.querySelector("#network-interface-icon");
 const identityNameEl = document.querySelector("#identity-name");
 const appVersionEl = document.querySelector("#app-version");
+const flowTitleEl = document.querySelector("#flow-title");
+const flowDescriptionEl = document.querySelector("#flow-description");
+const flowEyebrowEl = document.querySelector("#flow-eyebrow");
+const flowStepEls = [...document.querySelectorAll("[data-flow-step]")];
+const flowSectionEls = [...document.querySelectorAll("[data-flow-section]")];
+const peerSearchEl = document.querySelector("#peer-search");
+const discoveryCountEl = document.querySelector("#discovery-count");
+const diagnosticSummaryEl = document.querySelector("#diagnostic-summary");
+const availableCastsEl = document.querySelector("#available-casts");
+const availableCastsCountEl = document.querySelector("#available-casts-count");
 const diagnosticLocalEl = document.querySelector("#diagnostic-local");
 const diagnosticInterfaceEl = document.querySelector("#diagnostic-interface");
 const diagnosticPeersEl = document.querySelector("#diagnostic-peers");
@@ -50,6 +66,10 @@ let peerListSignature = "";
 let activeCast = null;
 let diagnosticSignature = "";
 let refreshInFlight = false;
+let currentFlowView = "configuration";
+let flowViewTouched = false;
+let lastDiagnosticReport = null;
+const automaticConnectivityTested = new Set();
 
 const escapeHtml = (value) => String(value).replace(/[&<>'"]/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" }[character]));
 
@@ -96,6 +116,64 @@ function updateStreamsVisibility() {
   streamsSection.classList.toggle("hidden", !activeCast && streamsEl.children.length === 0);
 }
 
+function renderNetworkContext(report) {
+  const network = report?.network || {};
+  const linkType = network.linkType === "wifi" ? "via le wifi" : network.linkType === "ethernet" ? "via Ethernet" : "via le réseau local";
+  const label = network.ssid || (network.linkType === "ethernet" ? "Ethernet" : network.ssidAvailable === false ? "SSID indisponible" : "Réseau local");
+  if (networkLinkTypeEl) networkLinkTypeEl.textContent = linkType;
+  if (networkSsidEl) networkSsidEl.textContent = label;
+  if (networkInterfaceIconEl) networkInterfaceIconEl.textContent = network.linkType === "wifi" ? "⌁" : network.linkType === "ethernet" ? "▱" : "⌁";
+}
+
+function setFlowView(view, fromUser = false) {
+  const nextView = ["configuration", "discovery", "sharing"].includes(view) ? view : "configuration";
+  currentFlowView = nextView;
+  if (fromUser) flowViewTouched = true;
+  flowSectionEls.forEach((section) => section.classList.toggle("flow-hidden", section.dataset.flowSection !== nextView));
+  flowStepEls.forEach((step) => {
+    const active = step.dataset.flowStep === nextView;
+    step.classList.toggle("active", active);
+    step.setAttribute("aria-current", active ? "step" : "false");
+  });
+  const copy = {
+    configuration: {
+      eyebrow: "Étape 1 · Configuration réseau",
+      title: "Configurez votre réseau.",
+      description: "Identifiez votre PC, choisissez votre interface et vérifiez la connexion avant de continuer.",
+    },
+    discovery: {
+      eyebrow: "Étape 2 · Découverte réseau",
+      title: "Retrouvez vos collègues.",
+      description: "Choisissez le destinataire de votre partage sur le réseau local.",
+    },
+    sharing: {
+      eyebrow: "Étape 3 · Partage du flux vidéo",
+      title: activeCast ? "Vous diffusez sur le réseau." : streamsEl.children.length ? "Le partage vidéo est en cours." : "Partage vidéo",
+      description: activeCast || streamsEl.children.length ? "Les participants autorisés peuvent regarder votre diffusion ou vous recevez un flux distant." : "Diffusez votre écran ou regardez un flux sur le réseau local.",
+    },
+  }[nextView];
+  if (flowEyebrowEl) flowEyebrowEl.textContent = copy.eyebrow;
+  if (flowTitleEl) flowTitleEl.textContent = copy.title;
+  if (flowDescriptionEl) flowDescriptionEl.textContent = copy.description;
+  const sharingVisible = nextView === "sharing";
+  startCastEl.classList.toggle("hidden", !sharingVisible || Boolean(activeCast));
+  if (nextView === "sharing" && activeCast) stopCastEl.classList.remove("hidden");
+  updateFlowProgress({ peerCount: peerRecords.size });
+}
+
+function updateFlowProgress({ peerCount = 0 } = {}) {
+  const configured = Boolean(lastDiagnosticReport?.steps?.find((step) => step.id === "local-network" && step.status === "ok"));
+  const discovered = peerCount > 0;
+  const sharing = Boolean(activeCast || streamsEl.children.length);
+  const states = { configuration: configured, discovery: discovered, sharing };
+  flowStepEls.forEach((step) => {
+    const stepName = step.dataset.flowStep;
+    step.classList.toggle("complete", Boolean(states[stepName]) && stepName !== currentFlowView);
+    const status = step.querySelector("span:last-child span");
+    if (status) status.textContent = stepName === currentFlowView ? "En cours" : states[stepName] ? "Terminée" : "À venir";
+  });
+}
+
 function renderCastOverview() {
   const active = Boolean(activeCast);
   castOverviewEl.classList.toggle("hidden", !active);
@@ -105,8 +183,13 @@ function renderCastOverview() {
     castStateEl.textContent = "Aucune diffusion locale active.";
     castViewersEl.innerHTML = "";
     castTopologyEl.innerHTML = "";
+    if (castPreviewEl) castPreviewEl.srcObject = null;
+    if (castResolutionEl) castResolutionEl.textContent = "En attente";
+    if (castFramerateEl) castFramerateEl.textContent = "En attente";
     updateStreamsVisibility();
     updateRole();
+    updateFlowProgress({ peerCount: peerRecords.size });
+    setFlowView(currentFlowView);
     return;
   }
 
@@ -118,12 +201,19 @@ function renderCastOverview() {
     ? `${viewers.length} spectateur(s) connecté(s)`
     : "Aucun spectateur connecté";
   castOverviewSourceEl.textContent = `Source partagée : ${activeCast.sourceDescription}`;
+  const settings = activeCast.stream.getVideoTracks()[0]?.getSettings?.() || {};
+  if (castPreviewEl && castPreviewEl.srcObject !== activeCast.stream) castPreviewEl.srcObject = activeCast.stream;
+  if (castResolutionEl) castResolutionEl.textContent = settings.width && settings.height ? `${settings.width} × ${settings.height} px` : "Non communiquée";
+  if (castFramerateEl) castFramerateEl.textContent = settings.frameRate ? `${Math.round(settings.frameRate)} images/s` : "Non communiquée";
   castViewersEl.innerHTML = viewers.length
     ? viewers.map(({ peerId }) => `<li>${escapeHtml(peerLabel(peerId))} — session active</li>`).join("")
     : "<li>En attente d’une demande de consultation.</li>";
   castTopologyEl.innerHTML = `<span class="topology-node emitter">${escapeHtml(identity?.name || "Ce PC")} · CAST</span>${viewers.map(({ peerId }) => `<span class="topology-arrow">→</span><span class="topology-node">${escapeHtml(peerLabel(peerId))} · STREAM</span>`).join("")}`;
   updateStreamsVisibility();
   updateRole();
+  updateFlowProgress({ peerCount: peerRecords.size });
+  if (!flowViewTouched) currentFlowView = "sharing";
+  setFlowView(currentFlowView);
 }
 
 function signal(toPeerId, sessionId, type, payload, metadata = {}) {
@@ -153,6 +243,7 @@ async function setCastState(active, source = null) {
 
 async function startCasting() {
   if (activeCast) return;
+  setFlowView("sharing", true);
   const sessionId = crypto.randomUUID();
   try {
     if (!navigator.mediaDevices?.getDisplayMedia) throw new Error("La capture d’écran n’est pas disponible dans cette application.");
@@ -297,6 +388,8 @@ function renderInterfaceSelection(report) {
 }
 
 function renderDiagnosticSummary(report) {
+  lastDiagnosticReport = report;
+  renderNetworkContext(report);
   if (diagnosticLocalEl) diagnosticLocalEl.textContent = `${report.local.name} · ${report.local.host}:${report.local.port}`;
   const network = report.network || {};
   const selection = report.interfaceSelection || {};
@@ -305,9 +398,15 @@ function renderDiagnosticSummary(report) {
   if (diagnosticNetworkEl) diagnosticNetworkEl.textContent = network.ssid || (network.linkType === "ethernet" ? "Ethernet" : networkReasonLabels[network.reason] || "SSID indisponible");
   if (diagnosticDiscoveryEl) diagnosticDiscoveryEl.textContent = report.discovery?.lastReceivedAt ? `${report.peers.length} pair(s) · UDP reçu` : `${report.peers.length} pair(s) · UDP à vérifier`;
   if (diagnosticPeersEl) diagnosticPeersEl.textContent = report.peers.length ? `${report.peers.length} participant(s)` : "Aucun participant";
+  if (diagnosticSummaryEl) {
+    const okCount = (report.steps || []).filter((step) => step.status === "ok").length;
+    const checkCount = (report.steps || []).filter((step) => step.status === "check" || step.status === "error").length;
+    diagnosticSummaryEl.textContent = `${okCount} contrôle(s) validé(s) sur ${(report.steps || []).length} · ${checkCount ? "le premier point à vérifier est affiché ci-dessous" : "le réseau local est prêt pour la suite"}`;
+  }
   if (diagnosticStepsEl) {
     diagnosticStepsEl.innerHTML = (report.steps || []).map((step) => `<li class="diagnostic-step ${escapeHtml(step.status)}"><div><strong>${escapeHtml(step.label)}</strong><span>${escapeHtml(diagnosticStatusLabel(step.status))}</span></div><p>${escapeHtml(step.evidence)}</p>${step.cause ? `<small>Cause probable : ${escapeHtml(step.cause)}</small>` : ""}</li>`).join("");
   }
+  updateFlowProgress({ peerCount: report.peers.filter((peer) => !peer.self).length });
 }
 
 async function applyInterfaceSelection() {
@@ -370,28 +469,36 @@ function toggleDebugMode() {
 async function refreshAllNetwork() {
   if (refreshInFlight) return;
   refreshInFlight = true;
-  refreshNetworkEl.disabled = true;
-  debugRefreshEl.disabled = true;
-  refreshNetworkEl.setAttribute("aria-busy", "true");
-  networkRefreshStatusEl.textContent = "Actualisation en cours…";
+  const refreshButtons = [refreshNetworkEl, debugRefreshEl].filter(Boolean);
+  const refreshLabels = new Map(refreshButtons.map((button) => [button, button.textContent]));
+  refreshButtons.forEach((button) => {
+    button.disabled = true;
+    button.classList.add("refreshing");
+    button.textContent = "Actualisation…";
+    button.setAttribute("aria-busy", "true");
+  });
+  if (networkRefreshStatusEl) networkRefreshStatusEl.textContent = "Actualisation globale en cours…";
   try {
     const [report] = await Promise.all([refreshDiagnostics({ manual: true }), refreshPeers()]);
-    networkRefreshStatusEl.textContent = report ? `Diagnostic mis à jour à ${new Date().toLocaleTimeString()}.` : "Diagnostic indisponible.";
+    if (networkRefreshStatusEl) networkRefreshStatusEl.textContent = report ? `Actualisation globale terminée à ${new Date().toLocaleTimeString()}.` : "Diagnostic indisponible.";
     if (report) setStatus("Réseau et découverte actualisés.");
   } catch (error) {
-    networkRefreshStatusEl.textContent = `Actualisation impossible : ${error.message}`;
+    if (networkRefreshStatusEl) networkRefreshStatusEl.textContent = `Actualisation impossible : ${error.message}`;
     setStatus(`Actualisation impossible : ${error.message}`, true);
   } finally {
     refreshInFlight = false;
-    refreshNetworkEl.disabled = false;
-    debugRefreshEl.disabled = false;
-    refreshNetworkEl.removeAttribute("aria-busy");
+    refreshButtons.forEach((button) => {
+      button.disabled = false;
+      button.classList.remove("refreshing");
+      button.textContent = refreshLabels.get(button);
+      button.removeAttribute("aria-busy");
+    });
   }
 }
 
-async function testConnectivity(peerId) {
-  connectivityResults.set(peerId, { pending: true, message: "Test en cours…" });
-  await refreshPeers();
+async function testConnectivity(peerId, { automatic = false, refreshBefore = true } = {}) {
+  connectivityResults.set(peerId, { pending: true, source: automatic ? "automatic" : "manual" });
+  if (refreshBefore) await refreshPeers({ autoTestNew: false });
   try {
     const response = await api("/api/connectivity-test", {
       method: "POST",
@@ -399,15 +506,15 @@ async function testConnectivity(peerId) {
       body: JSON.stringify({ peerId }),
     });
     connectivityResults.set(peerId, response.ok
-      ? { ok: true, message: `Connectivité OK · ${response.latencyMs} ms` }
-      : { ok: false, message: `Échec${response.latencyMs != null ? ` · ${response.latencyMs} ms` : ""} : ${response.error}` });
-    logActivity("connectivity-test-requested", { peerId, ok: response.ok, latencyMs: response.latencyMs ?? null });
-    await refreshPeers();
-    setStatus(response.ok ? `Connectivité avec ${peerLabel(peerId)} confirmée.` : `Connectivité avec ${peerLabel(peerId)} impossible.`, !response.ok);
+      ? { ok: true, message: `Connectivité OK · ${response.latencyMs} ms`, latencyMs: response.latencyMs, source: automatic ? "automatic" : "manual", measuredAt: Date.now() }
+      : { ok: false, message: `Échec${response.latencyMs != null ? ` · ${response.latencyMs} ms` : ""} : ${response.error}`, latencyMs: response.latencyMs ?? null, source: automatic ? "automatic" : "manual", measuredAt: Date.now() });
+    logActivity("connectivity-test-requested", { peerId, ok: response.ok, latencyMs: response.latencyMs ?? null, automatic });
+    await refreshPeers({ autoTestNew: false });
+    if (!automatic) setStatus(response.ok ? `Connectivité avec ${peerLabel(peerId)} confirmée.` : `Connectivité avec ${peerLabel(peerId)} impossible.`, !response.ok);
   } catch (error) {
-    connectivityResults.set(peerId, { ok: false, message: `Test impossible : ${error.message}` });
-    await refreshPeers();
-    setStatus(`Test de connectivité impossible : ${error.message}`, true);
+    connectivityResults.set(peerId, { ok: false, message: `Test impossible : ${error.message}`, source: automatic ? "automatic" : "manual", measuredAt: Date.now() });
+    await refreshPeers({ autoTestNew: false });
+    if (!automatic) setStatus(`Test de connectivité impossible : ${error.message}`, true);
   }
 }
 
@@ -535,7 +642,7 @@ function addStream(peerId, sessionId, stream) {
   wrapper.className = "stream";
   wrapper.dataset.stream = sessionId;
   wrapper.dataset.peerId = peerId;
-  wrapper.innerHTML = `<div><div class="session-heading"><span class="role-badge receiver">↓ RÉCEPTEUR · STREAM</span><strong>Flux reçu de ${escapeHtml(peerLabel(peerId))}</strong></div><div class="stream-state" data-session-state="${escapeHtml(sessionId)}">Connexion établie — attente de la première image…</div><div class="quality" data-session-quality="${escapeHtml(sessionId)}">Qualité réseau : mesure en cours…</div><video autoplay muted playsinline></video><div class="video-actions"><button type="button" class="secondary" data-fullscreen>⛶ Plein écran</button><span class="muted">Double-clic sur l’image pour basculer</span></div></div><button class="danger">Arrêter</button>`;
+  wrapper.innerHTML = `<div><div class="session-heading"><span class="role-badge receiver">↓ RÉCEPTEUR · STREAM</span><strong>Flux reçu de ${escapeHtml(peerLabel(peerId))}</strong></div><div class="stream-state" data-session-state="${escapeHtml(sessionId)}">Connexion établie — attente de la première image…</div><div class="quality" data-session-quality="${escapeHtml(sessionId)}">Qualité réseau : mesure en cours…</div><video autoplay muted playsinline></video><div class="video-actions"><button type="button" class="secondary" data-pause>Pause</button><button type="button" class="secondary" data-fullscreen>⛶ Plein écran</button><span class="muted">Double-clic sur l’image pour basculer</span></div></div><button class="danger">Arrêter</button>`;
   const video = wrapper.querySelector("video");
   let receiverConfirmed = false;
   video.muted = true;
@@ -555,12 +662,29 @@ function addStream(peerId, sessionId, stream) {
   video.srcObject = stream;
   video.play().catch((error) => setSessionState(sessionId, `Lecture vidéo bloquée : ${error.message}`, true));
   video.ondblclick = () => toggleFullscreen(video, wrapper);
+  const pauseButton = wrapper.querySelector("[data-pause]");
+  pauseButton.onclick = async () => {
+    if (video.paused) {
+      await video.play();
+      pauseButton.textContent = "Pause";
+      setSessionState(sessionId, "Lecture en cours — flux reçu.");
+      logActivity("stream-playback-resumed", { role: "receiver", sessionId, peerId });
+    } else {
+      video.pause();
+      pauseButton.textContent = "Reprendre";
+      setSessionState(sessionId, "Lecture en pause — la réception continue.");
+      logActivity("stream-playback-paused", { role: "receiver", sessionId, peerId });
+    }
+  };
   wrapper.querySelector("[data-fullscreen]").onclick = () => toggleFullscreen(video, wrapper);
   startQualityMonitor(sessionId, connections.get(sessionId));
   wrapper.querySelector("button.danger").onclick = () => stopReceivedStream(sessionId);
   streamsEl.append(wrapper);
   updateStreamsVisibility();
   updateRole();
+  updateFlowProgress({ peerCount: peerRecords.size });
+  if (!flowViewTouched) currentFlowView = "sharing";
+  setFlowView(currentFlowView);
 }
 
 function addLocalShare(peerId, sessionId, stream, connection, { stopTracks = true, viewer = false } = {}) {
@@ -641,6 +765,7 @@ function makeConnection(peerId, sessionId, role = "unknown") {
 }
 
 async function requestStream(peerId) {
+  setFlowView("sharing", true);
   const sessionId = crypto.randomUUID();
   const peer = peerRecords.get(peerId);
   if (!peer?.casting) {
@@ -804,66 +929,121 @@ async function pollSignals() {
   }
 }
 
-async function refreshPeers() {
+function peerMatchesSearch(peer) {
+  const query = peerSearchEl?.value.trim().toLowerCase() || "";
+  return !query || [peer.name, peer.host, peer.castSource].filter(Boolean).some((value) => String(value).toLowerCase().includes(query));
+}
+
+function peerMeasurement(peer) {
+  const connectivity = connectivityResults.get(peer.id);
+  if (!connectivity) return `<div class="connectivity-measure"><strong>—</strong><span>Pas encore mesuré</span></div>`;
+  if (connectivity.pending) return `<div class="connectivity-measure pending"><strong>…</strong><span>Test en cours</span></div>`;
+  const latency = connectivity.latencyMs == null ? "—" : `${connectivity.latencyMs} ms`;
+  return `<div class="connectivity-measure ${connectivity.ok ? "ok" : "error"}"><strong>${escapeHtml(latency)}</strong><span>${connectivity.source === "automatic" ? "Test automatique" : "Test manuel"}</span></div>`;
+}
+
+function renderAvailableCasts(remotePeers) {
+  if (!availableCastsEl || !availableCastsCountEl) return;
+  const casts = remotePeers.filter((peer) => peer.casting && peerMatchesSearch(peer));
+  availableCastsCountEl.textContent = String(casts.length);
+  availableCastsEl.innerHTML = casts.length
+    ? casts.map((peer) => `<div class="available-cast"><span class="available-cast-icon" aria-hidden="true">▣</span><span><strong>${escapeHtml(peer.castSource || "Diffusion disponible")}</strong><span class="peer-meta">${escapeHtml(peer.name)} · ${escapeHtml(peer.host)}</span><span class="share-active">${escapeHtml(peer.castSource || "Écran ou fenêtre")}</span></span><button data-available-cast="${escapeHtml(peer.id)}">Regarder</button></div>`).join("")
+    : `<div class="peer-empty compact"><h3>Aucune diffusion disponible</h3><p>Une diffusion annoncée par un participant autorisé apparaîtra ici.</p></div>`;
+  availableCastsEl.querySelectorAll("[data-available-cast]").forEach((button) => {
+    button.onclick = () => requestStream(button.dataset.availableCast);
+  });
+}
+
+function renderPeerList(remotePeers) {
+  const visiblePeers = remotePeers.filter(peerMatchesSearch);
+  const trusted = visiblePeers.filter((peer) => peer.trusted);
+  const untrusted = visiblePeers.filter((peer) => !peer.trusted);
+  if (discoveryCountEl) discoveryCountEl.textContent = `${remotePeers.length} participant${remotePeers.length === 1 ? "" : "s"} sur le réseau`;
+  if (!visiblePeers.length) {
+    peersEl.innerHTML = remotePeers.length
+      ? `<div class="peer-empty"><h3>Aucun résultat</h3><p>Aucun participant ne correspond à cette recherche.</p></div>`
+      : `<div class="peer-empty"><h3>Aucun participant trouvé</h3><p>Aucun autre PC n’a encore été trouvé sur le réseau local. Vérifiez la configuration réseau et actualisez la découverte.</p><button type="button" data-flow-step-target="configuration">Configurer le réseau</button></div>`;
+    peersEl.querySelector("[data-flow-step-target]")?.addEventListener("click", () => setFlowView("configuration", true));
+    return;
+  }
+
+  const renderGroup = (label, group) => `<section class="peer-group"><h3 class="peer-group-heading">${label} <span>${group.length}</span></h3>${group.map((peer) => {
+    const row = document.createElement("div");
+    row.className = "peer";
+    const peerAction = !peer.trusted
+      ? `<span class="share-disabled">Autorisez ce PC avant de partager</span>`
+      : peer.casting && isReceivingFrom(peer.id)
+        ? `<span class="share-active" role="status">↓ Consultation active</span>`
+        : peer.casting && pendingViewerRequests.has(peer.id)
+          ? `<span class="share-disabled" role="status">Demande de consultation en attente</span>`
+          : peer.casting
+            ? `<button data-request-stream aria-label="Demander le flux de ${escapeHtml(peer.name)}">Regarder</button>`
+            : `<span class="share-disabled">Ce PC ne diffuse pas actuellement</span>`;
+    const connectivity = connectivityResults.get(peer.id);
+    const trustAction = peer.trusted
+      ? `<button class="secondary" data-peer-trust="revoke">Révoquer l’autorisation</button>`
+      : `<button class="secondary" data-peer-trust="authorize">Autoriser ce PC</button>`;
+    const trustStatus = peer.trusted ? "Pair autorisé" : "Non autorisé";
+    const fingerprint = peer.fingerprint ? `<span class="peer-fingerprint">Empreinte : ${escapeHtml(peer.fingerprint)}</span>` : "";
+    const castStatus = peer.casting ? `<span class="share-active">Diffusion disponible${peer.castSource ? ` · ${escapeHtml(peer.castSource)}` : ""}</span>` : "";
+    row.innerHTML = `<span data-peer-name="${escapeHtml(peer.id)}"><strong>${escapeHtml(peer.name)}</strong><span class="peer-meta">${escapeHtml(peer.host)}:${peer.port}</span><span class="peer-status">${castStatus}<span class="peer-trust ${peer.trusted ? "trusted" : "untrusted"}">${trustStatus}</span> ${fingerprint}</span></span><span class="peer-actions">${peerMeasurement(peer)}${trustAction}${peerAction}<button class="secondary" data-connectivity-test aria-label="Tester la connectivité avec ${escapeHtml(peer.name)}">Tester la connectivité</button></span>`;
+    const requestButton = row.querySelector("[data-request-stream]");
+    if (requestButton) requestButton.onclick = () => requestStream(peer.id);
+    const trustButton = row.querySelector("[data-peer-trust]");
+    if (trustButton) trustButton.onclick = () => setPeerTrust(peer.id, trustButton.dataset.peerTrust);
+    const connectivityButton = row.querySelector("[data-connectivity-test]");
+    if (connectivityButton) {
+      connectivityButton.disabled = connectivity?.pending === true;
+      connectivityButton.onclick = () => testConnectivity(peer.id);
+    }
+    return row.outerHTML;
+  }).join("")}</section>`;
+  peersEl.innerHTML = `${trusted.length ? renderGroup("PC déjà autorisés", trusted) : ""}${untrusted.length ? renderGroup("PC non encore autorisés", untrusted) : ""}`;
+  peersEl.querySelectorAll("[data-request-stream]").forEach((button) => button.onclick = () => requestStream(button.closest("[data-peer-name]")?.dataset.peerName || button.closest(".peer")?.querySelector("[data-peer-name]")?.dataset.peerName));
+  peersEl.querySelectorAll("[data-peer-trust]").forEach((button) => button.onclick = () => {
+    const peerId = button.closest(".peer")?.querySelector("[data-peer-name]")?.dataset.peerName;
+    if (peerId) setPeerTrust(peerId, button.dataset.peerTrust);
+  });
+  peersEl.querySelectorAll("[data-connectivity-test]").forEach((button) => button.onclick = () => {
+    const peerId = button.closest(".peer")?.querySelector("[data-peer-name]")?.dataset.peerName;
+    if (peerId) testConnectivity(peerId);
+  });
+}
+
+async function refreshPeers({ autoTestNew = true } = {}) {
   try {
     const { peers } = await api("/api/peers");
-    const remoteCount = peers.filter((peer) => !peer.self).length;
-    document.querySelector("#network-state").textContent = remoteCount
-      ? `${remoteCount} participant(s) découvert(s)`
+    const remotePeers = peers.filter((peer) => !peer.self);
+    const previousIds = new Set(peerRecords.keys());
+    const remoteIds = new Set(remotePeers.map((peer) => peer.id));
+    for (const peerId of automaticConnectivityTested) if (!remoteIds.has(peerId)) automaticConnectivityTested.delete(peerId);
+    const newPeers = remotePeers.filter((peer) => !previousIds.has(peer.id) && !automaticConnectivityTested.has(peer.id));
+    document.querySelector("#network-state").textContent = remotePeers.length
+      ? `${remotePeers.length} participant(s) découvert(s)`
       : "Aucun autre participant découvert";
     peerRecords.clear();
-    for (const peer of peers) {
+    for (const peer of remotePeers) {
       peerNames.set(peer.id, peer.name);
       peerRecords.set(peer.id, peer);
     }
     const nextSignature = peers.map((peer) => `${peer.id}:${peer.name}:${peer.host}:${peer.port}:${peer.casting}:${peer.castSource || ""}:${peer.trusted}`).sort().join("|");
     if (nextSignature !== peerListSignature) {
       peerListSignature = nextSignature;
-      logActivity("peer-list-changed", { count: peers.length - 1, peers: peers.filter((peer) => !peer.self).map((peer) => `${peer.name}@${peer.host}:${peer.port}`).join(", ") });
+      logActivity("peer-list-changed", { count: remotePeers.length, peers: remotePeers.map((peer) => `${peer.name}@${peer.host}:${peer.port}`).join(", ") });
     }
-    peersEl.innerHTML = "";
-    for (const peer of peers) {
-      const row = document.createElement("div");
-      row.className = "peer";
-      const peerAction = peer.self
-        ? ""
-        : !peer.trusted
-        ? `<span class="share-disabled">Autorisez ce PC avant de partager</span>`
-        : peer.casting && isReceivingFrom(peer.id)
-        ? `<span class="share-active" role="status">↓ Consultation active</span>`
-        : peer.casting && pendingViewerRequests.has(peer.id)
-        ? `<span class="share-disabled" role="status">Demande de consultation en attente</span>`
-        : peer.casting
-        ? `<button data-request-stream aria-label="Demander le flux de ${escapeHtml(peer.name)}">Demander le flux de ${escapeHtml(peer.name)}</button>`
-        : `<span class="share-disabled">Ce PC ne diffuse pas actuellement</span>`;
-      const connectivity = connectivityResults.get(peer.id);
-      const connectivityStatus = connectivity
-        ? `<span class="connectivity-status ${connectivity.ok ? "ok" : connectivity.pending ? "pending" : "error"}">${escapeHtml(connectivity.message)}</span>`
-        : "";
-      const trustAction = peer.trusted
-        ? `<button class="secondary" data-peer-trust="revoke">Révoquer l’autorisation</button>`
-        : `<button class="secondary" data-peer-trust="authorize">Autoriser ce PC</button>`;
-      const trustStatus = peer.trusted ? "Pair autorisé" : "Non autorisé";
-      const fingerprint = peer.fingerprint ? `<span class="peer-fingerprint">Empreinte : ${escapeHtml(peer.fingerprint)}</span>` : "";
-      const castStatus = peer.casting ? `<span class="share-active">Diffusion disponible${peer.castSource ? ` · ${escapeHtml(peer.castSource)}` : ""}</span>` : "";
-      const peerActions = peer.self ? "" : `<span class="peer-actions">${trustAction}${peerAction}<button class="secondary" data-connectivity-test aria-label="Tester la connectivité avec ${escapeHtml(peer.name)}">Tester la connectivité</button>${connectivityStatus}</span>`;
-      row.innerHTML = peer.self
-        ? `<span data-peer-name="${escapeHtml(peer.id)}"><strong>${escapeHtml(peer.name)}</strong> <span class="muted">(ce PC)</span><span class="peer-meta">${escapeHtml(peer.host)}:${peer.port}</span><span class="peer-status">${castStatus}</span></span><span class="state-chip ok">Agent local</span>`
-        : `<span data-peer-name="${escapeHtml(peer.id)}"><strong>${escapeHtml(peer.name)}</strong><span class="peer-meta">${escapeHtml(peer.host)}:${peer.port}</span><span class="peer-status">${castStatus}<span class="peer-trust ${peer.trusted ? "trusted" : "untrusted"}">${trustStatus}</span> ${fingerprint}</span></span>${peerActions}`;
-      const requestButton = row.querySelector("[data-request-stream]");
-      if (requestButton) requestButton.onclick = () => requestStream(peer.id);
-      const trustButton = row.querySelector("[data-peer-trust]");
-      if (trustButton) trustButton.onclick = () => setPeerTrust(peer.id, trustButton.dataset.peerTrust);
-      const connectivityButton = row.querySelector("[data-connectivity-test]");
-      if (connectivityButton) {
-        connectivityButton.disabled = connectivity?.pending === true;
-        connectivityButton.onclick = () => testConnectivity(peer.id);
-      }
-      peersEl.append(row);
-    }
+    renderPeerList(remotePeers);
+    renderAvailableCasts(remotePeers);
+    updateFlowProgress({ peerCount: remotePeers.length });
+    if (!flowViewTouched && remotePeers.length && !activeCast && !streamsEl.children.length) setFlowView("discovery");
     if (activeCast) setStatus(activeCast.viewers.size ? `Diffusion active · ${activeCast.viewers.size} spectateur(s).` : "Diffusion disponible. En attente de demandes de consultation.");
-    else if (peers.length === 1) setStatus("Aucun autre participant découvert sur le LAN.");
-    else if (!statusEl.classList.contains("error")) setStatus(`${peers.length - 1} participant(s) découvert(s) sur le LAN.`);
+    else if (!remotePeers.length) setStatus("Aucun autre participant découvert sur le LAN.");
+    else if (!statusEl.classList.contains("error")) setStatus(`${remotePeers.length} participant(s) découvert(s) sur le LAN.`);
+    if (autoTestNew) {
+      for (const peer of newPeers) {
+        automaticConnectivityTested.add(peer.id);
+        await testConnectivity(peer.id, { automatic: true, refreshBefore: false });
+      }
+    }
   } catch (error) {
     setStatus(`Agent local indisponible : ${error.message}`, true);
     document.querySelector("#network-state").textContent = "Agent local indisponible";
@@ -932,14 +1112,15 @@ async function downloadLogs() {
 copyLogsEl.onclick = copyLogs;
 document.querySelector("#download-logs").onclick = downloadLogs;
 debugToggleEl.onclick = toggleDebugMode;
-document.querySelector('a[href="#debug-section"]').onclick = () => {
-  if (!debugDetailsEl.open) toggleDebugMode();
-};
 refreshNetworkEl.onclick = refreshAllNetwork;
 debugRefreshEl.onclick = refreshAllNetwork;
 interfaceApplyEl.onclick = applyInterfaceSelection;
 startCastEl.onclick = startCasting;
 stopCastEl.onclick = () => stopCasting("user");
+flowStepEls.forEach((step) => step.addEventListener("click", () => setFlowView(step.dataset.flowStep, true)));
+document.querySelectorAll("[data-flow-step-target]").forEach((button) => button.addEventListener("click", () => setFlowView(button.dataset.flowStepTarget, true)));
+peerSearchEl?.addEventListener("input", () => renderPeerList([...peerRecords.values()]));
+setFlowView(currentFlowView);
 
 async function init() {
   identity = await api("/api/info");
