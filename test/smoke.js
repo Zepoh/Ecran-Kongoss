@@ -9,8 +9,8 @@ import { fileURLToPath } from "node:url";
 
 const root = new URL("..", import.meta.url);
 const rootPath = fileURLToPath(root);
-const httpPort = 47990;
-const discoveryPort = 47991;
+const httpPort = Number(process.env.EK_TEST_HTTP_PORT || 48090);
+const discoveryPort = Number(process.env.EK_TEST_DISCOVERY_PORT || 48091);
 const temporaryDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "ecran-kongoss-smoke-"));
 
 function request(port, pathname) {
