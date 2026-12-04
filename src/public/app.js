@@ -12,14 +12,22 @@ const castViewersEl = document.querySelector("#cast-viewers");
 const castTopologyEl = document.querySelector("#cast-topology");
 const castPreviewEl = document.querySelector("#cast-preview");
 const castResolutionEl = document.querySelector("#cast-resolution");
+const castFormatEl = document.querySelector("#cast-format");
 const castFramerateEl = document.querySelector("#cast-framerate");
+const castBitrateEl = document.querySelector("#cast-bitrate");
+const castViewersCountEl = document.querySelector("#cast-viewers-count");
 const startCastEl = document.querySelector("#start-cast");
 const stopCastEl = document.querySelector("#stop-cast");
+const stopCastPanelEl = document.querySelector("#stop-cast-panel");
 const castStateEl = document.querySelector("#cast-state");
 const roleEl = document.querySelector("#role");
 const copyLogsEl = document.querySelector("#copy-logs");
 const logsStatusEl = document.querySelector("#logs-status");
+const helpLinkEl = document.querySelector(".help-link");
+const helpSectionEl = document.querySelector("#help-section");
+const closeHelpEl = document.querySelector("#close-help");
 const refreshNetworkEl = document.querySelector("#refresh-network");
+const refreshNetworkSharingEl = document.querySelector("#refresh-network-sharing");
 const networkRefreshStatusEl = document.querySelector("#network-refresh-status");
 const debugToggleEl = document.querySelector("#debug-toggle");
 const debugRefreshEl = document.querySelector("#debug-refresh");
@@ -46,6 +54,13 @@ const diagnosticPeersEl = document.querySelector("#diagnostic-peers");
 const diagnosticNetworkEl = document.querySelector("#diagnostic-network");
 const diagnosticDiscoveryEl = document.querySelector("#diagnostic-discovery");
 const diagnosticStepsEl = document.querySelector("#diagnostic-steps");
+const networkSituationEl = document.querySelector("#network-situation");
+const networkSituationTitleEl = document.querySelector("#network-situation-title");
+const networkSituationCopyEl = document.querySelector("#network-situation-copy");
+const networkSituationStateEl = document.querySelector("#network-situation-state");
+const discoveryToolbarEl = document.querySelector("#discovery-toolbar");
+const discoverySummaryEl = document.querySelector("#discovery-summary");
+const trustPanelEl = document.querySelector("#trust-panel");
 const interfaceSelectEl = document.querySelector("#interface-select");
 const interfaceApplyEl = document.querySelector("#interface-apply");
 const interfaceSelectionStatusEl = document.querySelector("#interface-selection-status");
@@ -116,6 +131,26 @@ function updateStreamsVisibility() {
   streamsSection.classList.toggle("hidden", !activeCast && streamsEl.children.length === 0);
 }
 
+function renderNetworkSituation({ peerCount = peerRecords.size, report = lastDiagnosticReport } = {}) {
+  if (!networkSituationEl) return;
+  const udpStep = report?.steps?.find((step) => step.id === "udp-discovery");
+  const hasPeers = peerCount > 0;
+  networkSituationEl.classList.toggle("ready", hasPeers || udpStep?.status === "ok");
+  if (hasPeers) {
+    networkSituationTitleEl.textContent = `${peerCount} participant${peerCount === 1 ? "" : "s"} découvert${peerCount === 1 ? "" : "s"} sur le réseau local`;
+    networkSituationCopyEl.textContent = "Le réseau local et la découverte fonctionnent. Vous pouvez choisir un destinataire.";
+    networkSituationStateEl.textContent = "Prêt à partager";
+  } else if (udpStep?.status === "ok") {
+    networkSituationTitleEl.textContent = "Le réseau local est prêt";
+    networkSituationCopyEl.textContent = "Aucun participant n’est encore visible ; actualisez la découverte ou vérifiez le second PC.";
+    networkSituationStateEl.textContent = "À vérifier";
+  } else {
+    networkSituationTitleEl.textContent = "Aucun participant découvert sur le réseau local";
+    networkSituationCopyEl.textContent = "L’agent local fonctionne. Le réseau et la découverte UDP sont à vérifier.";
+    networkSituationStateEl.textContent = "À vérifier";
+  }
+}
+
 function renderNetworkContext(report) {
   const network = report?.network || {};
   const linkType = network.linkType === "wifi" ? "via le wifi" : network.linkType === "ethernet" ? "via Ethernet" : "via le réseau local";
@@ -129,6 +164,8 @@ function setFlowView(view, fromUser = false) {
   const nextView = ["configuration", "discovery", "sharing"].includes(view) ? view : "configuration";
   currentFlowView = nextView;
   if (fromUser) flowViewTouched = true;
+  document.body.classList.toggle("sharing-view", nextView === "sharing");
+  document.body.classList.toggle("stream-view", nextView === "sharing" && streamsEl.children.length > 0 && !activeCast);
   flowSectionEls.forEach((section) => section.classList.toggle("flow-hidden", section.dataset.flowSection !== nextView));
   flowStepEls.forEach((step) => {
     const active = step.dataset.flowStep === nextView;
@@ -138,25 +175,25 @@ function setFlowView(view, fromUser = false) {
   const copy = {
     configuration: {
       eyebrow: "Étape 1 · Configuration réseau",
-      title: "Configurez votre réseau.",
+      title: "Configurons votre réseau.",
       description: "Identifiez votre PC, choisissez votre interface et vérifiez la connexion avant de continuer.",
     },
     discovery: {
       eyebrow: "Étape 2 · Découverte réseau",
       title: "Retrouvez vos collègues.",
-      description: "Choisissez le destinataire de votre partage sur le réseau local.",
+      description: peerRecords.size ? "Choisissez le destinataire de votre partage sur le réseau local." : "Découvrez les participants disponibles sur votre réseau local.",
     },
     sharing: {
       eyebrow: "Étape 3 · Partage du flux vidéo",
-      title: activeCast ? "Vous diffusez sur le réseau." : streamsEl.children.length ? "Le partage vidéo est en cours." : "Partage vidéo",
-      description: activeCast || streamsEl.children.length ? "Les participants autorisés peuvent regarder votre diffusion ou vous recevez un flux distant." : "Diffusez votre écran ou regardez un flux sur le réseau local.",
+      title: activeCast ? "Vous diffusez sur le réseau" : streamsEl.children.length ? "Lecture du flux distant" : "Partage vidéo",
+      description: activeCast ? "Les autres PC du réseau local peuvent regarder votre diffusion." : streamsEl.children.length ? "La lecture du flux distant est en cours sur ce PC." : "Diffusez votre écran ou regardez un flux sur le réseau local.",
     },
   }[nextView];
   if (flowEyebrowEl) flowEyebrowEl.textContent = copy.eyebrow;
   if (flowTitleEl) flowTitleEl.textContent = copy.title;
   if (flowDescriptionEl) flowDescriptionEl.textContent = copy.description;
   const sharingVisible = nextView === "sharing";
-  startCastEl.classList.toggle("hidden", !sharingVisible || Boolean(activeCast));
+  startCastEl.classList.toggle("hidden", !sharingVisible || Boolean(activeCast) || streamsEl.children.length > 0);
   if (nextView === "sharing" && activeCast) stopCastEl.classList.remove("hidden");
   updateFlowProgress({ peerCount: peerRecords.size });
 }
@@ -185,7 +222,10 @@ function renderCastOverview() {
     castTopologyEl.innerHTML = "";
     if (castPreviewEl) castPreviewEl.srcObject = null;
     if (castResolutionEl) castResolutionEl.textContent = "En attente";
+    if (castFormatEl) castFormatEl.textContent = "—";
     if (castFramerateEl) castFramerateEl.textContent = "En attente";
+    if (castBitrateEl) castBitrateEl.textContent = "—";
+    if (castViewersCountEl) castViewersCountEl.textContent = "0 spectateur";
     updateStreamsVisibility();
     updateRole();
     updateFlowProgress({ peerCount: peerRecords.size });
@@ -204,7 +244,13 @@ function renderCastOverview() {
   const settings = activeCast.stream.getVideoTracks()[0]?.getSettings?.() || {};
   if (castPreviewEl && castPreviewEl.srcObject !== activeCast.stream) castPreviewEl.srcObject = activeCast.stream;
   if (castResolutionEl) castResolutionEl.textContent = settings.width && settings.height ? `${settings.width} × ${settings.height} px` : "Non communiquée";
+  if (castFormatEl) {
+    const ratio = settings.width && settings.height ? settings.width / settings.height : 0;
+    castFormatEl.textContent = ratio ? (Math.abs(ratio - 16 / 9) < 0.05 ? "16:9" : `${Math.round(ratio * 100) / 100}:1`) : "Non communiqué";
+  }
   if (castFramerateEl) castFramerateEl.textContent = settings.frameRate ? `${Math.round(settings.frameRate)} images/s` : "Non communiquée";
+  if (castBitrateEl) castBitrateEl.textContent = "Non communiqué";
+  if (castViewersCountEl) castViewersCountEl.textContent = `${viewers.length} spectateur${viewers.length === 1 ? "" : "s"}`;
   castViewersEl.innerHTML = viewers.length
     ? viewers.map(({ peerId }) => `<li>${escapeHtml(peerLabel(peerId))} — session active</li>`).join("")
     : "<li>En attente d’une demande de consultation.</li>";
@@ -400,12 +446,14 @@ function renderDiagnosticSummary(report) {
   if (diagnosticPeersEl) diagnosticPeersEl.textContent = report.peers.length ? `${report.peers.length} participant(s)` : "Aucun participant";
   if (diagnosticSummaryEl) {
     const okCount = (report.steps || []).filter((step) => step.status === "ok").length;
-    const checkCount = (report.steps || []).filter((step) => step.status === "check" || step.status === "error").length;
-    diagnosticSummaryEl.textContent = `${okCount} contrôle(s) validé(s) sur ${(report.steps || []).length} · ${checkCount ? "le premier point à vérifier est affiché ci-dessous" : "le réseau local est prêt pour la suite"}`;
+    const firstIssue = (report.steps || []).find((step) => step.status !== "ok");
+    const validated = `${okCount} contrôle${okCount === 1 ? "" : "s"} validé${okCount === 1 ? "" : "s"} sur ${(report.steps || []).length}`;
+    diagnosticSummaryEl.textContent = firstIssue ? `${validated} · ${firstIssue.label} est le point à vérifier` : `${validated} · le réseau local est prêt pour la suite`;
   }
   if (diagnosticStepsEl) {
     diagnosticStepsEl.innerHTML = (report.steps || []).map((step) => `<li class="diagnostic-step ${escapeHtml(step.status)}"><div><strong>${escapeHtml(step.label)}</strong><span>${escapeHtml(diagnosticStatusLabel(step.status))}</span></div><p>${escapeHtml(step.evidence)}</p>${step.cause ? `<small>Cause probable : ${escapeHtml(step.cause)}</small>` : ""}</li>`).join("");
   }
+  renderNetworkSituation({ peerCount: report.peers.filter((peer) => !peer.self).length, report });
   updateFlowProgress({ peerCount: report.peers.filter((peer) => !peer.self).length });
 }
 
@@ -469,7 +517,7 @@ function toggleDebugMode() {
 async function refreshAllNetwork() {
   if (refreshInFlight) return;
   refreshInFlight = true;
-  const refreshButtons = [refreshNetworkEl, debugRefreshEl].filter(Boolean);
+  const refreshButtons = [refreshNetworkEl, refreshNetworkSharingEl, debugRefreshEl].filter(Boolean);
   const refreshLabels = new Map(refreshButtons.map((button) => [button, button.textContent]));
   refreshButtons.forEach((button) => {
     button.disabled = true;
@@ -958,12 +1006,17 @@ function renderPeerList(remotePeers) {
   const visiblePeers = remotePeers.filter(peerMatchesSearch);
   const trusted = visiblePeers.filter((peer) => peer.trusted);
   const untrusted = visiblePeers.filter((peer) => !peer.trusted);
+  const hasPeers = remotePeers.length > 0;
+  discoveryToolbarEl?.classList.toggle("hidden", !hasPeers);
+  discoverySummaryEl?.classList.toggle("hidden", !hasPeers);
+  trustPanelEl?.classList.toggle("hidden", !hasPeers);
   if (discoveryCountEl) discoveryCountEl.textContent = `${remotePeers.length} participant${remotePeers.length === 1 ? "" : "s"} sur le réseau`;
   if (!visiblePeers.length) {
     peersEl.innerHTML = remotePeers.length
       ? `<div class="peer-empty"><h3>Aucun résultat</h3><p>Aucun participant ne correspond à cette recherche.</p></div>`
-      : `<div class="peer-empty"><h3>Aucun participant trouvé</h3><p>Aucun autre PC n’a encore été trouvé sur le réseau local. Vérifiez la configuration réseau et actualisez la découverte.</p><button type="button" data-flow-step-target="configuration">Configurer le réseau</button></div>`;
+      : `<div class="peer-empty"><span class="empty-count">0 participant sur le réseau</span><h3>Aucun participant trouvé</h3><p>Aucun autre PC n’a été trouvé sur le réseau local.<br />Pour permettre le partage entre PC, vérifiez votre configuration réseau<br />ainsi que celle des participants qui n’apparaissent pas encore.</p><button type="button" data-flow-step-target="configuration">Configurer le réseau</button></div>`;
     peersEl.querySelector("[data-flow-step-target]")?.addEventListener("click", () => setFlowView("configuration", true));
+    renderNetworkSituation({ peerCount: remotePeers.length, report: lastDiagnosticReport });
     return;
   }
 
@@ -986,7 +1039,7 @@ function renderPeerList(remotePeers) {
     const trustStatus = peer.trusted ? "Pair autorisé" : "Non autorisé";
     const fingerprint = peer.fingerprint ? `<span class="peer-fingerprint">Empreinte : ${escapeHtml(peer.fingerprint)}</span>` : "";
     const castStatus = peer.casting ? `<span class="share-active">Diffusion disponible${peer.castSource ? ` · ${escapeHtml(peer.castSource)}` : ""}</span>` : "";
-    row.innerHTML = `<span data-peer-name="${escapeHtml(peer.id)}"><strong>${escapeHtml(peer.name)}</strong><span class="peer-meta">${escapeHtml(peer.host)}:${peer.port}</span><span class="peer-status">${castStatus}<span class="peer-trust ${peer.trusted ? "trusted" : "untrusted"}">${trustStatus}</span> ${fingerprint}</span></span><span class="peer-actions">${peerMeasurement(peer)}${trustAction}${peerAction}<button class="secondary" data-connectivity-test aria-label="Tester la connectivité avec ${escapeHtml(peer.name)}">Tester la connectivité</button></span>`;
+    row.innerHTML = `<span class="peer-device-icon" aria-hidden="true">▣</span><span class="peer-identity" data-peer-name="${escapeHtml(peer.id)}"><strong>${escapeHtml(peer.name)}</strong><span class="peer-profile">PC participant</span><span class="peer-status"><span class="peer-trust ${peer.trusted ? "trusted" : "untrusted"}">${trustStatus}</span>${fingerprint}</span></span><span class="peer-diagnostics"><span class="peer-measurement">${peerMeasurement(peer)}</span><span class="peer-ip">IP · ${escapeHtml(peer.host)}</span><span class="peer-actions">${castStatus}${trustAction}${peerAction}<button class="secondary" data-connectivity-test aria-label="Tester la connectivité avec ${escapeHtml(peer.name)}">Tester la connectivité</button></span></span>`;
     const requestButton = row.querySelector("[data-request-stream]");
     if (requestButton) requestButton.onclick = () => requestStream(peer.id);
     const trustButton = row.querySelector("[data-peer-trust]");
@@ -1033,6 +1086,7 @@ async function refreshPeers({ autoTestNew = true } = {}) {
     }
     renderPeerList(remotePeers);
     renderAvailableCasts(remotePeers);
+    renderNetworkSituation({ peerCount: remotePeers.length, report: lastDiagnosticReport });
     updateFlowProgress({ peerCount: remotePeers.length });
     if (!flowViewTouched && remotePeers.length && !activeCast && !streamsEl.children.length) setFlowView("discovery");
     if (activeCast) setStatus(activeCast.viewers.size ? `Diffusion active · ${activeCast.viewers.size} spectateur(s).` : "Diffusion disponible. En attente de demandes de consultation.");
@@ -1061,6 +1115,13 @@ async function saveName() {
 }
 
 document.querySelector("#save-name").onclick = saveName;
+
+helpLinkEl?.addEventListener("click", (event) => {
+  event.preventDefault();
+  if (typeof helpSectionEl?.showModal === "function") helpSectionEl.showModal();
+  else helpSectionEl?.setAttribute("open", "");
+});
+closeHelpEl?.addEventListener("click", () => helpSectionEl?.close?.());
 
 async function copyLogs() {
   try {
@@ -1113,10 +1174,12 @@ copyLogsEl.onclick = copyLogs;
 document.querySelector("#download-logs").onclick = downloadLogs;
 debugToggleEl.onclick = toggleDebugMode;
 refreshNetworkEl.onclick = refreshAllNetwork;
+refreshNetworkSharingEl.onclick = refreshAllNetwork;
 debugRefreshEl.onclick = refreshAllNetwork;
 interfaceApplyEl.onclick = applyInterfaceSelection;
 startCastEl.onclick = startCasting;
 stopCastEl.onclick = () => stopCasting("user");
+stopCastPanelEl.onclick = () => stopCasting("user");
 flowStepEls.forEach((step) => step.addEventListener("click", () => setFlowView(step.dataset.flowStep, true)));
 document.querySelectorAll("[data-flow-step-target]").forEach((button) => button.addEventListener("click", () => setFlowView(button.dataset.flowStepTarget, true)));
 peerSearchEl?.addEventListener("input", () => renderPeerList([...peerRecords.values()]));
