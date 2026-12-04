@@ -4,10 +4,10 @@
 
 - Dépôt : https://github.com/Zepoh/Ecran-Kongoss
 - Dossier : `D:\Projets\ecran-kongoss-developpement`.
-- Version de cette livraison : **0.4.0**.
-- Installeur local : `dist\Écran-Kongoss Setup 0.4.0.exe` (les artefacts dist sont ignorés par Git ; un git pull ne les télécharge pas).
-- Branche d’intégration courante de cette tranche : `codex/manual-network-interface-selection`.
-- Branche précédente : `codex/ssid-diagnostics-refresh`.
+- Version de cette livraison : **0.4.1**.
+- Installeur local : `dist\Écran-Kongoss Setup 0.4.1.exe` (les artefacts dist sont ignorés par Git ; un git pull ne les télécharge pas).
+- Branche d’intégration courante de cette tranche : `codex/fix-ssid-retrieval`.
+- Branche précédente : `codex/manual-network-interface-selection`.
 - Préserver le dossier non suivi `test utilisateur/` : il appartient à l’utilisateur.
 
 ## Références
@@ -44,13 +44,15 @@ La version 0.3.0 ajoute l’actualisation réseau globale visible, la lecture lo
 
 La version 0.4.0 sélectionne automatiquement l’interface IPv4 portant la route par défaut active, puis permet de choisir manuellement une autre interface IPv4 candidate depuis le diagnostic local. Le mode manuel reste réversible et revient automatiquement au meilleur choix si l’interface sélectionnée disparaît.
 
+La version 0.4.1 corrige la récupération du SSID après installation : `netsh.exe` est appelé par chemin absolu et une lecture de profil de connexion Windows est utilisée en repli. Une erreur technique de commande n’est plus affichée comme nom du réseau.
+
 ## Vérifications et limites
 
 - `npm test` couvre syntaxe, smoke, protocole de diffusion, cycle agent, script installateur, profils/logs et assertions structurelles UI.
 - `.\node_modules\.bin\electron.cmd test/visual-layout.cjs` contrôle cinq largeurs dans Electron avec des participants fictifs et produit des captures dans work/ui-review/.
 - `npm run package:windows` génère l’installeur NSIS local.
 - Les captures vérifient la disposition, pas les états d’une session réseau réelle.
-- Installation, réception vidéo, demandes, révocation, plein écran et changement d’interface sur les deux installations 0.4.0 restent à vérifier avec l’utilisateur.
+- Installation, réception vidéo, demandes, révocation, plein écran, SSID et changement d’interface sur les deux installations 0.4.1 restent à vérifier avec l’utilisateur.
 - Le paquet n’est pas signé. La mesure mémoire, les tests Linux, le fonctionnement hors Internet reproductible et le durcissement sécurité restent dans la feuille de route.
 
 ## Règles de travail
@@ -61,4 +63,4 @@ Ne pas oublier **MW — multibureau Windows** dans l’expérience cible et les 
 
 ## Prochaine action
 
-Générer l’installeur 0.4.0 après les tests, puis effectuer les essais Windows–Windows avec les deux installations, notamment avec Ethernet actif mais sans route par défaut et Wi‑Fi actif. En cas d’échec, collecter version et logs récents des deux PC, vérifier leur identité et leur adresse actuelles avant de modifier la signalisation. Continuer la roadmap avec des étapes courtes et vérifiées ; ne pas ajouter d’éléments visuels sans contrôler le rendu réel.
+Générer l’installeur 0.4.1 après les tests, puis effectuer les essais Windows–Windows avec les deux installations, notamment avec Ethernet actif mais sans route par défaut et Wi‑Fi actif. En cas d’échec, collecter version et logs récents des deux PC, vérifier leur identité et leur adresse actuelles avant de modifier la signalisation. Continuer la roadmap avec des étapes courtes et vérifiées ; ne pas ajouter d’éléments visuels sans contrôler le rendu réel.

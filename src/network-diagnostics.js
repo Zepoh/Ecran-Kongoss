@@ -19,3 +19,20 @@ export function parseWindowsDefaultRoutes(output) {
     .filter(Boolean)
     .map((match) => ({ gateway: match[1], interfaceAddress: match[2], metric: Number(match[3]) }));
 }
+
+export function parseWindowsConnectionProfiles(output) {
+  try {
+    const parsed = JSON.parse(String(output || ""));
+    const items = Array.isArray(parsed) ? parsed : [parsed];
+    return items
+      .filter((item) => item && typeof item === "object")
+      .map((item) => ({
+        name: typeof item.Name === "string" ? item.Name.trim() : null,
+        interfaceAlias: typeof item.InterfaceAlias === "string" ? item.InterfaceAlias.trim() : null,
+        ipv4Connectivity: typeof item.IPv4Connectivity === "string" ? item.IPv4Connectivity.trim() : null,
+      }))
+      .filter((item) => item.name);
+  } catch {
+    return [];
+  }
+}

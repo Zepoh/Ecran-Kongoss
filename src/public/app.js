@@ -237,6 +237,14 @@ document.addEventListener("fullscreenchange", () => {
 });
 
 const diagnosticStatusLabels = { ok: "OK", check: "À vérifier", pending: "En attente", error: "Échec" };
+const networkReasonLabels = {
+  "ssid-unavailable": "SSID indisponible",
+  "windows-only": "Lecture SSID disponible sur Windows uniquement",
+  "netsh-unavailable": "Lecture SSID Windows indisponible",
+  "netsh-failed": "Lecture SSID Windows en échec",
+  "powershell-unavailable": "Lecture SSID Windows indisponible",
+  "powershell-failed": "Lecture SSID Windows en échec",
+};
 
 function diagnosticStatusLabel(status) {
   return diagnosticStatusLabels[status] || "En attente";
@@ -294,7 +302,7 @@ function renderDiagnosticSummary(report) {
   const selection = report.interfaceSelection || {};
   if (diagnosticInterfaceEl) diagnosticInterfaceEl.textContent = `${report.selectedInterface.name} · ${report.selectedInterface.address}/${report.selectedInterface.netmask} · ${selection.mode || "automatic"}`;
   renderInterfaceSelection(report);
-  if (diagnosticNetworkEl) diagnosticNetworkEl.textContent = network.ssid || (network.linkType === "ethernet" ? "Ethernet" : network.reason || "Information indisponible");
+  if (diagnosticNetworkEl) diagnosticNetworkEl.textContent = network.ssid || (network.linkType === "ethernet" ? "Ethernet" : networkReasonLabels[network.reason] || "SSID indisponible");
   if (diagnosticDiscoveryEl) diagnosticDiscoveryEl.textContent = report.discovery?.lastReceivedAt ? `${report.peers.length} pair(s) · UDP reçu` : `${report.peers.length} pair(s) · UDP à vérifier`;
   if (diagnosticPeersEl) diagnosticPeersEl.textContent = report.peers.length ? `${report.peers.length} participant(s)` : "Aucun participant";
   if (diagnosticStepsEl) {

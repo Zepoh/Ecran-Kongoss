@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
-import { parseNetshWifiInterfaces, parseWindowsDefaultRoutes } from "./network-diagnostics.js";
+import { parseNetshWifiInterfaces, parseWindowsConnectionProfiles, parseWindowsDefaultRoutes } from "./network-diagnostics.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -370,18 +370,34 @@ async function readWifiContext() {
     wifiContextCache = { expiresAt: Date.now() + WIFI_SSID_CACHE_MS, interfaceName, value };
     return value;
   }
+  const failures = [];
+  const cacheValue = (value) => {
+    wifiContextCache = { expiresAt: Date.now() + WIFI_SSID_CACHE_MS, interfaceName, value };
+    return value;
+  };
   try {
-    const { stdout } = await execFileAsync("netsh", ["wlan", "show", "interfaces"], { timeout: 2000, windowsHide: true, maxBuffer: 256 * 1024 });
+    const systemRoot = process.env.SystemRoot || process.env.WINDIR || "C:\\Windows";
+    const netshPath = path.join(systemRoot, "System32", "netsh.exe");
+    const { stdout } = await execFileAsync(netshPath, ["wlan", "show", "interfaces"], { timeout: 2000, windowsHide: true, maxBuffer: 256 * 1024 });
     const entries = parseNetshWifiInterfaces(stdout);
     const selected = entries.find((entry) => entry.name === interfaceName) || entries[0];
-    const value = selected ? { ...base, ssid: selected.ssid, ssidAvailable: true } : { ...base, reason: "ssid-unavailable" };
-    wifiContextCache = { expiresAt: Date.now() + WIFI_SSID_CACHE_MS, interfaceName, value };
-    return value;
+    if (selected) return cacheValue({ ...base, ssid: selected.ssid, ssidAvailable: true });
+    failures.push("netsh-ssid-not-found");
   } catch (error) {
-    const value = { ...base, reason: error.code === "ENOENT" ? "netsh-unavailable" : "netsh-failed" };
-    wifiContextCache = { expiresAt: Date.now() + WIFI_SSID_CACHE_MS, interfaceName, value };
-    return value;
+    failures.push(error.code === "ENOENT" ? "netsh-unavailable" : "netsh-failed");
   }
+  try {
+    const command = "$ErrorActionPreference = 'Stop'; Get-NetConnectionProfile | Select-Object Name,InterfaceAlias,IPv4Connectivity | ConvertTo-Json -Compress";
+    const { stdout } = await execFileAsync("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", command], { timeout: 2500, windowsHide: true, maxBuffer: 256 * 1024 });
+    const profiles = parseWindowsConnectionProfiles(stdout);
+    const selected = profiles.find((profile) => profile.interfaceAlias === interfaceName && !/^disconnected$/i.test(profile.ipv4Connectivity || ""))
+      || profiles.find((profile) => !/^disconnected$/i.test(profile.ipv4Connectivity || ""));
+    if (selected) return cacheValue({ ...base, ssid: selected.name, ssidAvailable: true, ssidSource: "powershell-netconnectionprofile" });
+    failures.push("powershell-ssid-not-found");
+  } catch (error) {
+    failures.push(error.code === "ENOENT" ? "powershell-unavailable" : "powershell-failed");
+  }
+  return cacheValue({ ...base, reason: "ssid-unavailable", diagnostic: failures.join(",") });
 }
 
 let selectedInterface = selectAdvertisedInterface();
@@ -457,6 +473,7 @@ function diagnosticSteps(network) {
   const networkReady = selectedInterface.address !== "127.0.0.1" && selectedInterface.score > -1000;
   const hasDiscoveredPeer = peers.size > 0;
   const trustedPeer = Array.from(peers.values()).some((peer) => isPeerTrusted(peer));
+  const networkCause = network.reason === "ssid-unavailable" ? "Le SSID n’a pas pu être lu localement par Windows." : network.reason === "windows-only" ? "La lecture du SSID est disponible sur Windows uniquement." : network.reason || null;
   return [
     {
       id: "local-agent",
@@ -470,7 +487,7 @@ function diagnosticSteps(network) {
       label: "Réseau local",
       status: networkReady && (network.ssidAvailable || network.linkType !== "wifi") ? "ok" : networkReady ? "check" : "error",
       evidence: `${network.linkType} · ${selectedInterface.interfaceName} · ${selectedInterface.address}/${selectedInterface.netmask}${network.ssid ? ` · SSID ${network.ssid}` : ""}`,
-      cause: networkReady ? network.reason || null : "Aucune interface locale exploitable n’est sélectionnée.",
+      cause: networkReady ? networkCause : "Aucune interface locale exploitable n’est sélectionnée.",
     },
     {
       id: "udp-discovery",

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { parseNetshWifiInterfaces, parseWindowsDefaultRoutes } from "../src/network-diagnostics.js";
+import { parseNetshWifiInterfaces, parseWindowsConnectionProfiles, parseWindowsDefaultRoutes } from "../src/network-diagnostics.js";
 
 const englishOutput = `
     Name                   : Wi-Fi
@@ -30,5 +30,12 @@ assert.deepEqual(parseWindowsDefaultRoutes(`
 `), [
   { gateway: "172.21.253.126", interfaceAddress: "172.21.253.3", metric: 50 },
   { gateway: "192.168.1.1", interfaceAddress: "192.168.1.20", metric: 425 },
+]);
+assert.deepEqual(parseWindowsConnectionProfiles(JSON.stringify([
+  { Name: "Bureau-Invités", InterfaceAlias: "Wi-Fi", IPv4Connectivity: "Internet" },
+  { Name: "Ethernet", InterfaceAlias: "Ethernet", IPv4Connectivity: "Disconnected" },
+])), [
+  { name: "Bureau-Invités", interfaceAlias: "Wi-Fi", ipv4Connectivity: "Internet" },
+  { name: "Ethernet", interfaceAlias: "Ethernet", ipv4Connectivity: "Disconnected" },
 ]);
 console.log("Network diagnostics OK: SSID Windows English/French parsing verified.");
