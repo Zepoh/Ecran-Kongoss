@@ -18,6 +18,8 @@ assert.match(html, /\.stream\.fullscreen-fallback/);
 assert.match(html, /Afficher les détails réseau/);
 assert.match(html, /id="refresh-network"/);
 assert.match(html, /id="diagnostic-steps"/);
+assert.match(html, /id="interface-select"/);
+assert.match(app, /applyInterfaceSelection/);
 assert.match(html, /Démarrer une diffusion/);
 assert.match(html, /cast-overview/);
 assert.match(html, /diagnostic-local/);

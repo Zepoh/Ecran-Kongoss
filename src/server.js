@@ -1,13 +1,13 @@
 import http from "node:http";
 import os from "node:os";
 import crypto from "node:crypto";
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import dgram from "node:dgram";
 import fs from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
-import { parseNetshWifiInterfaces } from "./network-diagnostics.js";
+import { parseNetshWifiInterfaces, parseWindowsDefaultRoutes } from "./network-diagnostics.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -41,6 +41,7 @@ const DISCOVERY_PORT = Number(process.env.EK_DISCOVERY_PORT || 47891);
 const DISCOVERY_INTERVAL_MS = 2000;
 const NETWORK_REFRESH_INTERVAL_MS = 2000;
 const WIFI_SSID_CACHE_MS = 2000;
+const ROUTE_CACHE_MS = 2000;
 const PEER_TTL_MS = 6500;
 const SIGNAL_TTL_MS = 30 * 1000;
 const peers = new Map();
@@ -55,6 +56,9 @@ const discoveryState = {
   sentCount: 0,
 };
 let wifiContextCache = { expiresAt: 0, interfaceName: null, value: null };
+let routeCache = { expiresAt: 0, byInterfaceAddress: new Map() };
+let manualInterfaceAddress = null;
+let manualSelectionUnavailable = false;
 let castState = { active: false, source: null };
 
 function safeLogDetails(value) {
@@ -277,10 +281,46 @@ function interfaceScore(interfaceName, address) {
   return score;
 }
 
+function readDefaultRoutes() {
+  if (routeCache.expiresAt > Date.now()) return routeCache.byInterfaceAddress;
+  const byInterfaceAddress = new Map();
+  if (process.platform === "win32") {
+    try {
+      const output = execFileSync("route", ["print", "-4"], { encoding: "utf8", timeout: 1500, windowsHide: true, maxBuffer: 256 * 1024 });
+      for (const route of parseWindowsDefaultRoutes(output)) {
+        const previous = byInterfaceAddress.get(route.interfaceAddress);
+        if (!previous || route.metric < previous.metric) byInterfaceAddress.set(route.interfaceAddress, route);
+      }
+    } catch (error) {
+      console.error(`[network] route read failed: ${error.message}`);
+    }
+  }
+  routeCache = { expiresAt: Date.now() + ROUTE_CACHE_MS, byInterfaceAddress };
+  return byInterfaceAddress;
+}
+
 function networkInterfaces() {
   return Object.entries(os.networkInterfaces()).flatMap(([interfaceName, addresses]) => (addresses || [])
     .filter((address) => address.family === "IPv4" && !address.internal && address.address !== "0.0.0.0" && !address.address.startsWith("169.254."))
-    .map((address) => ({ ...address, interfaceName, score: interfaceScore(interfaceName, address) })));
+    .map((address) => {
+      const route = readDefaultRoutes().get(address.address) || null;
+      return {
+        ...address,
+        interfaceName,
+        routeMetric: route?.metric ?? null,
+        defaultGateway: route?.gateway ?? null,
+        score: interfaceScore(interfaceName, address),
+      };
+    }));
+}
+
+function sortInterfaceCandidates(candidates) {
+  return candidates.sort((left, right) => {
+    if (left.routeMetric !== null && right.routeMetric === null) return -1;
+    if (left.routeMetric === null && right.routeMetric !== null) return 1;
+    if (left.routeMetric !== null && right.routeMetric !== null && left.routeMetric !== right.routeMetric) return left.routeMetric - right.routeMetric;
+    return right.score - left.score;
+  });
 }
 
 function selectAdvertisedInterface() {
@@ -289,7 +329,16 @@ function selectAdvertisedInterface() {
     const overridden = candidates.find((candidate) => candidate.address === process.env.EK_HOST);
     return overridden || { address: process.env.EK_HOST, netmask: "255.255.255.0", interfaceName: "EK_HOST override", score: 0 };
   }
-  return candidates.filter((candidate) => candidate.score > -1000).sort((left, right) => right.score - left.score)[0]
+  const available = candidates.filter((candidate) => candidate.score > -1000);
+  if (manualInterfaceAddress) {
+    const manual = available.find((candidate) => candidate.address === manualInterfaceAddress);
+    if (manual) {
+      manualSelectionUnavailable = false;
+      return manual;
+    }
+    manualSelectionUnavailable = true;
+  }
+  return sortInterfaceCandidates(available)[0]
     || { address: "127.0.0.1", netmask: "255.0.0.0", interfaceName: "loopback", score: 0 };
 }
 
@@ -341,7 +390,10 @@ let advertisedHost = selectedInterface.address;
 function refreshAdvertisedInterface() {
   if (process.env.EK_HOST) return false;
   const nextInterface = selectAdvertisedInterface();
-  if (nextInterface.address === advertisedHost && nextInterface.interfaceName === selectedInterface.interfaceName) return false;
+  if (nextInterface.address === advertisedHost && nextInterface.interfaceName === selectedInterface.interfaceName) {
+    selectedInterface = nextInterface;
+    return false;
+  }
   const previous = { interfaceName: selectedInterface.interfaceName, host: advertisedHost };
   selectedInterface = nextInterface;
   advertisedHost = nextInterface.address;
@@ -354,6 +406,36 @@ function refreshAdvertisedInterface() {
     score: nextInterface.score,
   });
   return true;
+}
+
+function selectionMode() {
+  if (process.env.EK_HOST) return "environment";
+  if (manualInterfaceAddress && !manualSelectionUnavailable && selectedInterface.address === manualInterfaceAddress) return "manual";
+  return manualInterfaceAddress ? "automatic-fallback" : "automatic";
+}
+
+function interfaceSelectionSummary() {
+  return {
+    mode: selectionMode(),
+    manualAddress: manualInterfaceAddress,
+    manualUnavailable: manualSelectionUnavailable,
+    automaticRecommendation: selectedInterface.routeMetric !== null ? "default-route" : "candidate-score",
+  };
+}
+
+function applyInterfaceSelection(address) {
+  if (address === "auto") {
+    manualInterfaceAddress = null;
+    manualSelectionUnavailable = false;
+  } else {
+    const candidate = networkInterfaces().find((item) => item.address === address && item.score > -1000);
+    if (!candidate) return { ok: false, error: "Cette interface n’est plus disponible sur ce PC." };
+    manualInterfaceAddress = candidate.address;
+    manualSelectionUnavailable = false;
+  }
+  refreshAdvertisedInterface();
+  appendActivityLog("network-interface-selection-changed", { mode: selectionMode(), interfaceName: selectedInterface.interfaceName, host: selectedInterface.address });
+  return { ok: true };
 }
 
 function ipv4Broadcast(address, netmask) {
@@ -637,6 +719,7 @@ const LOCAL_ONLY_PATHS = new Set([
   "/api/profile",
   "/api/logs",
   "/api/diagnostics",
+  "/api/network-interface",
   "/api/connectivity-test",
   "/api/peer-trust",
   "/api/cast-state",
@@ -652,17 +735,27 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/api/diagnostics") {
       refreshAdvertisedInterface();
       const network = await readWifiContext();
+      const candidates = networkInterfaces();
       return json(res, 200, {
         generatedAt: new Date().toISOString(),
         local: { id: peerId, name: peerName, host: advertisedHost, port: HTTP_PORT, discoveryPort: DISCOVERY_PORT },
-        selectedInterface: { name: selectedInterface.interfaceName, address: selectedInterface.address, netmask: selectedInterface.netmask, score: selectedInterface.score, linkType: network.linkType, ssid: network.ssid },
+        selectedInterface: { name: selectedInterface.interfaceName, address: selectedInterface.address, netmask: selectedInterface.netmask, score: selectedInterface.score, routeMetric: selectedInterface.routeMetric ?? null, defaultGateway: selectedInterface.defaultGateway ?? null, linkType: network.linkType, ssid: network.ssid },
+        interfaceSelection: interfaceSelectionSummary(),
         network,
-        interfaces: networkInterfaces().map((candidate) => ({ name: candidate.interfaceName, address: candidate.address, netmask: candidate.netmask, score: candidate.score })),
+        interfaces: candidates.map((candidate) => ({ name: candidate.interfaceName, address: candidate.address, netmask: candidate.netmask, score: candidate.score, routeMetric: candidate.routeMetric, defaultGateway: candidate.defaultGateway, selectable: candidate.score > -1000, selected: candidate.address === selectedInterface.address })),
         peers: publicPeers().filter((peer) => !peer.self),
         discovery: { ...discoveryState, targets: discoveryTargets() },
         steps: diagnosticSteps(network),
         transport: { internetRequired: false, signaling: "LAN HTTP", media: "WebRTC host candidates", iceServers: 0, tcpConnectivityTest: "TCP agent port only" },
       });
+    }
+    if (req.method === "POST" && url.pathname === "/api/network-interface") {
+      const body = await requestBody(req);
+      const address = typeof body.address === "string" ? body.address.trim() : "";
+      if (!address) return json(res, 400, { error: "Une adresse d’interface est requise." });
+      const result = applyInterfaceSelection(address);
+      if (!result.ok) return json(res, 400, { error: result.error });
+      return json(res, 200, { selectedInterface: { name: selectedInterface.interfaceName, address: selectedInterface.address, netmask: selectedInterface.netmask }, interfaceSelection: interfaceSelectionSummary() });
     }
     if (req.method === "GET" && url.pathname === "/api/peers") return json(res, 200, { peers: publicPeers() });
     if (req.method === "POST" && url.pathname === "/api/profile") {

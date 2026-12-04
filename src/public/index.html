@@ -146,6 +146,10 @@
       .diagnostic-step > div { display: flex; justify-content: space-between; gap: 12px; }
       .diagnostic-step > div span { color: var(--muted); font-size: .74rem; font-weight: 700; }
       .diagnostic-step p, .diagnostic-step small { display: block; margin: 4px 0 0; color: var(--muted); font-size: .76rem; line-height: 1.4; }
+      .interface-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 14px; padding: 12px; border: 1px solid var(--line); border-radius: 9px; background: #fbfcfa; }
+      .interface-picker label { color: var(--muted); font-size: .76rem; font-weight: 700; }
+      .interface-picker select { min-width: min(100%, 360px); flex: 1 1 280px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 7px; background: #fff; color: var(--ink); }
+      .interface-picker span { flex-basis: 100%; color: var(--muted); font-size: .74rem; }
       .diagnostic-details { margin-top: 12px; }
       .diagnostic-details summary { cursor: pointer; color: var(--blue); font-size: .82rem; font-weight: 700; }
       .debug { max-height: 280px; margin: 10px 0 0; padding: 14px; overflow: auto; white-space: pre-wrap; border-radius: 9px; background: #172e30; color: #d9ebe0; font: .76rem/1.5 ui-monospace, Consolas, monospace; }
@@ -242,6 +246,7 @@
           <section id="debug-section" class="diagnostic-panel">
             <div class="diagnostic-head"><div><h2>Diagnostic réseau</h2><p>Résumé local priorisé ; les détails techniques restent repliables.</p></div><button id="debug-refresh" class="secondary">Actualiser</button></div>
             <div class="diagnostic-grid"><div class="diagnostic-card"><span>Agent local</span><strong id="diagnostic-local">En attente…</strong></div><div class="diagnostic-card"><span>Interface annoncée</span><strong id="diagnostic-interface">En attente…</strong></div><div class="diagnostic-card"><span>Réseau / SSID</span><strong id="diagnostic-network">En attente…</strong></div><div class="diagnostic-card"><span>Découverte UDP</span><strong id="diagnostic-discovery">En attente…</strong></div><div class="diagnostic-card"><span>Participants connus</span><strong id="diagnostic-peers">En attente…</strong></div></div>
+            <div class="interface-picker"><label for="interface-select">Interface réseau utilisée</label><select id="interface-select" aria-describedby="interface-selection-status"><option value="auto">Automatique (recommandé)</option></select><button id="interface-apply" class="secondary">Appliquer</button><span id="interface-selection-status" aria-live="polite">La route IPv4 active est privilégiée automatiquement.</span></div>
             <ol id="diagnostic-steps" class="diagnostic-steps" aria-live="polite"><li class="diagnostic-step pending"><div><strong>Diagnostic local</strong><span>En attente</span></div><p>Actualisez pour mesurer le réseau.</p></li></ol>
             <details id="debug-details" class="diagnostic-details"><summary>Détails techniques</summary><pre id="debug-output" class="debug">Diagnostic en attente…</pre></details>
           </section>

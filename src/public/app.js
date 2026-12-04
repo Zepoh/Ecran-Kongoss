@@ -30,6 +30,9 @@ const diagnosticPeersEl = document.querySelector("#diagnostic-peers");
 const diagnosticNetworkEl = document.querySelector("#diagnostic-network");
 const diagnosticDiscoveryEl = document.querySelector("#diagnostic-discovery");
 const diagnosticStepsEl = document.querySelector("#diagnostic-steps");
+const interfaceSelectEl = document.querySelector("#interface-select");
+const interfaceApplyEl = document.querySelector("#interface-apply");
+const interfaceSelectionStatusEl = document.querySelector("#interface-selection-status");
 const connections = new Map();
 const pendingCandidates = new Map();
 const pendingViewerRequests = new Map();
@@ -242,11 +245,13 @@ function diagnosticStatusLabel(status) {
 function formatDiagnostics(report) {
   const network = report.network || {};
   const steps = report.steps || [];
+  const selection = report.interfaceSelection || {};
   const lines = [
     "Écran-Kongoss — mode débogage réseau",
     `Généré : ${report.generatedAt}`,
     `PC local : ${report.local.name} · ${report.local.host}:${report.local.port}`,
     `Réseau local : ${network.linkType || "inconnu"} · ${report.selectedInterface.name} · ${report.selectedInterface.address}/${report.selectedInterface.netmask}${network.ssid ? ` · SSID ${network.ssid}` : ""}`,
+    `Sélection interface : ${selection.mode || "automatic"} · route par défaut ${report.selectedInterface.routeMetric ?? "non détectée"}`,
     `Ports : TCP ${report.local.port} · UDP découverte ${report.local.discoveryPort}`,
     `Découverte : ${report.discovery?.sentCount || 0} annonce(s) envoyée(s) · ${report.discovery?.receivedCount || 0} reçue(s) · dernières réception/envoi : ${report.discovery?.lastReceivedAt || "aucune"} / ${report.discovery?.lastSentAt || "aucun"}`,
     `Transport : ${report.transport.media} · serveurs ICE ${report.transport.iceServers} · Internet requis : non`,
@@ -265,15 +270,59 @@ function formatDiagnostics(report) {
   return lines.join("\n");
 }
 
+function renderInterfaceSelection(report) {
+  if (!interfaceSelectEl) return;
+  const selection = report.interfaceSelection || {};
+  const selectedValue = selection.mode === "manual" ? report.selectedInterface.address : "auto";
+  const options = [{ value: "auto", label: "Automatique (recommandé)" }, ...(report.interfaces || []).filter((candidate) => candidate.selectable !== false).map((candidate) => ({
+    value: candidate.address,
+    label: `${candidate.name} · ${candidate.address}${candidate.routeMetric !== null ? ` · route par défaut (${candidate.routeMetric})` : ""}`,
+  }))];
+  interfaceSelectEl.innerHTML = options.map((option) => `<option value="${escapeHtml(option.value)}"${option.value === selectedValue ? " selected" : ""}>${escapeHtml(option.label)}</option>`).join("");
+  if (interfaceSelectionStatusEl) {
+    interfaceSelectionStatusEl.textContent = selection.mode === "manual"
+      ? "Sélection manuelle active."
+      : selection.mode === "automatic-fallback"
+        ? "L’interface manuelle n’est plus disponible ; retour automatique."
+        : "La route IPv4 active est privilégiée automatiquement.";
+  }
+}
+
 function renderDiagnosticSummary(report) {
   if (diagnosticLocalEl) diagnosticLocalEl.textContent = `${report.local.name} · ${report.local.host}:${report.local.port}`;
   const network = report.network || {};
-  if (diagnosticInterfaceEl) diagnosticInterfaceEl.textContent = `${report.selectedInterface.name} · ${report.selectedInterface.address}/${report.selectedInterface.netmask}`;
+  const selection = report.interfaceSelection || {};
+  if (diagnosticInterfaceEl) diagnosticInterfaceEl.textContent = `${report.selectedInterface.name} · ${report.selectedInterface.address}/${report.selectedInterface.netmask} · ${selection.mode || "automatic"}`;
+  renderInterfaceSelection(report);
   if (diagnosticNetworkEl) diagnosticNetworkEl.textContent = network.ssid || (network.linkType === "ethernet" ? "Ethernet" : network.reason || "Information indisponible");
   if (diagnosticDiscoveryEl) diagnosticDiscoveryEl.textContent = report.discovery?.lastReceivedAt ? `${report.peers.length} pair(s) · UDP reçu` : `${report.peers.length} pair(s) · UDP à vérifier`;
   if (diagnosticPeersEl) diagnosticPeersEl.textContent = report.peers.length ? `${report.peers.length} participant(s)` : "Aucun participant";
   if (diagnosticStepsEl) {
     diagnosticStepsEl.innerHTML = (report.steps || []).map((step) => `<li class="diagnostic-step ${escapeHtml(step.status)}"><div><strong>${escapeHtml(step.label)}</strong><span>${escapeHtml(diagnosticStatusLabel(step.status))}</span></div><p>${escapeHtml(step.evidence)}</p>${step.cause ? `<small>Cause probable : ${escapeHtml(step.cause)}</small>` : ""}</li>`).join("");
+  }
+}
+
+async function applyInterfaceSelection() {
+  if (!interfaceSelectEl || !interfaceApplyEl) return;
+  interfaceApplyEl.disabled = true;
+  interfaceSelectEl.disabled = true;
+  if (interfaceSelectionStatusEl) interfaceSelectionStatusEl.textContent = "Application de l’interface…";
+  try {
+    const address = interfaceSelectEl.value;
+    await api("/api/network-interface", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ address }),
+    });
+    logActivity("network-interface-selection-requested", { address });
+    await refreshAllNetwork();
+    if (interfaceSelectionStatusEl) interfaceSelectionStatusEl.textContent = address === "auto" ? "Sélection automatique active." : "Sélection manuelle appliquée.";
+  } catch (error) {
+    if (interfaceSelectionStatusEl) interfaceSelectionStatusEl.textContent = `Impossible de sélectionner cette interface : ${error.message}`;
+    setStatus(`Sélection réseau impossible : ${error.message}`, true);
+  } finally {
+    interfaceApplyEl.disabled = false;
+    interfaceSelectEl.disabled = false;
   }
 }
 
@@ -880,6 +929,7 @@ document.querySelector('a[href="#debug-section"]').onclick = () => {
 };
 refreshNetworkEl.onclick = refreshAllNetwork;
 debugRefreshEl.onclick = refreshAllNetwork;
+interfaceApplyEl.onclick = applyInterfaceSelection;
 startCastEl.onclick = startCasting;
 stopCastEl.onclick = () => stopCasting("user");
 

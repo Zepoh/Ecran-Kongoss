@@ -33,6 +33,21 @@ function request(port, pathname) {
   });
 }
 
+function postJson(port, pathname, body) {
+  return new Promise((resolve, reject) => {
+    const payload = JSON.stringify(body);
+    const req = http.request({ host: "127.0.0.1", port, path: pathname, method: "POST", headers: { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(payload) } }, (res) => {
+      let responseBody = "";
+      res.setEncoding("utf8");
+      res.on("data", (chunk) => { responseBody += chunk; });
+      res.on("end", () => resolve({ status: res.statusCode, body: JSON.parse(responseBody) }));
+    });
+    req.setTimeout(3000, () => req.destroy(new Error("request timeout")));
+    req.on("error", reject);
+    req.end(payload);
+  });
+}
+
 function waitForListening(child) {
   return new Promise((resolve, reject) => {
     let output = "";
@@ -76,6 +91,19 @@ try {
   assert.ok(Array.isArray(diagnostics.body.steps));
   assert.deepEqual(diagnostics.body.steps.map((step) => step.id), ["local-agent", "local-network", "udp-discovery", "identity", "authorization", "tcp", "webrtc"]);
   assert.equal(typeof diagnostics.body.discovery.bound, "boolean");
+  assert.ok(["automatic", "manual", "automatic-fallback", "environment"].includes(diagnostics.body.interfaceSelection.mode));
+  assert.ok(Array.isArray(diagnostics.body.interfaces));
+  assert.ok(diagnostics.body.interfaces.every((candidate) => Object.hasOwn(candidate, "routeMetric")));
+  const selectableInterface = diagnostics.body.interfaces.find((candidate) => candidate.score > -1000);
+  if (selectableInterface) {
+    const selectedAddress = selectableInterface.address;
+    const manualSelection = await postJson(httpPort, "/api/network-interface", { address: selectedAddress });
+    assert.equal(manualSelection.status, 200);
+    assert.equal(manualSelection.body.interfaceSelection.mode, "manual");
+    const automaticSelection = await postJson(httpPort, "/api/network-interface", { address: "auto" });
+    assert.equal(automaticSelection.status, 200);
+    assert.ok(["automatic", "automatic-fallback"].includes(automaticSelection.body.interfaceSelection.mode));
+  }
   await sendDiscoveryAnnouncement();
   await new Promise((resolve) => setTimeout(resolve, 250));
   const discovered = await request(httpPort, "/api/peers");
