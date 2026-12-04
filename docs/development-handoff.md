@@ -4,10 +4,10 @@
 
 - Dépôt : https://github.com/Zepoh/Ecran-Kongoss
 - Dossier : `D:\Projets\ecran-kongoss-developpement`.
-- Version de cette livraison : **0.2.1**.
-- Installeur local : `dist\Écran-Kongoss Setup 0.2.1.exe` (les artefacts dist sont ignorés par Git ; un git pull ne les télécharge pas).
-- Branche d’intégration courante de cette tranche UI : `codex/ui-figma-shell-and-diagnostics`.
-- Branche de correction : `codex/fix-responsive-layout`, créée depuis `codex/release-0.2.0`.
+- Version de cette livraison : **0.3.0**.
+- Installeur local : `dist\Écran-Kongoss Setup 0.3.0.exe` (les artefacts dist sont ignorés par Git ; un git pull ne les télécharge pas).
+- Branche d’intégration courante de cette tranche : `codex/ssid-diagnostics-refresh`.
+- Branche précédente : `codex/ui-figma-shell-and-diagnostics`, avec la correction visuelle fusionnée dans `codex/fix-responsive-layout`.
 - Préserver le dossier non suivi `test utilisateur/` : il appartient à l’utilisateur.
 
 ## Références
@@ -40,13 +40,15 @@ Le nouvel installateur Electron avait initialement une capture « Not supported 
 
 La version 0.2.0 a repris les couleurs et la coque visuelle Figma tout en conservant le parcours métier existant. L’utilisateur a signalé un rendu incorrect. La 0.2.1 corrige la grille (titre comprimé/bouton étiré), la fausse barre de fenêtre, l’aide et le statut réseau trop affirmatif. Voir docs/ui-review-0.2.1.md. Le menu natif Electron est masqué par défaut (Alt le rappelle), la vraie barre Windows reste présente.
 
+La version 0.3.0 ajoute l’actualisation réseau globale visible, la lecture locale du SSID de l’interface Wi-Fi active via `netsh`, un résumé de diagnostic toujours visible et sept étapes ordonnées jusqu’au transport WebRTC. Elle conserve les détails techniques dans une section repliable et retire de l’export les sondages automatiques répétitifs, tout en gardant les actualisations manuelles et les événements utiles.
+
 ## Vérifications et limites
 
 - `npm test` couvre syntaxe, smoke, protocole de diffusion, cycle agent, script installateur, profils/logs et assertions structurelles UI.
 - `.\node_modules\.bin\electron.cmd test/visual-layout.cjs` contrôle cinq largeurs dans Electron avec des participants fictifs et produit des captures dans work/ui-review/.
 - `npm run package:windows` génère l’installeur NSIS local.
 - Les captures vérifient la disposition, pas les états d’une session réseau réelle.
-- Installation, réception vidéo, demandes, révocation et plein écran sur les deux installations 0.2.1 restent à vérifier avec l’utilisateur.
+- Installation, réception vidéo, demandes, révocation et plein écran sur les deux installations 0.3.0 restent à vérifier avec l’utilisateur.
 - Le paquet n’est pas signé. La mesure mémoire, les tests Linux, le fonctionnement hors Internet reproductible et le durcissement sécurité restent dans la feuille de route.
 
 ## Règles de travail
@@ -57,4 +59,4 @@ Ne pas oublier **MW — multibureau Windows** dans l’expérience cible et les 
 
 ## Prochaine action
 
-Attendre le retour de l’utilisateur après installation 0.2.1 sur le rendu et le parcours. En cas d’échec, collecter version et logs récents des deux PC, vérifier leur identité et leur adresse actuelles avant de modifier la signalisation. Continuer la roadmap avec des étapes courtes et vérifiées ; ne pas ajouter d’éléments visuels sans contrôler le rendu réel.
+Générer l’installeur 0.3.0 après les tests, puis effectuer les essais Windows–Windows avec les deux installations. En cas d’échec, collecter version et logs récents des deux PC, vérifier leur identité et leur adresse actuelles avant de modifier la signalisation. Continuer la roadmap avec des étapes courtes et vérifiées ; ne pas ajouter d’éléments visuels sans contrôler le rendu réel.

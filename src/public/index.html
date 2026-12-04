@@ -88,6 +88,7 @@
       .logs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 0; }
       .logs button { font-size: .82rem; }
       .logs-status { color: var(--muted); font-size: .78rem; }
+      .logs-status[aria-live="assertive"] { color: var(--accent); font-weight: 700; }
 
       .network-banner, .panel, .diagnostic-panel, .cast-overview, #requests-section, #streams-section { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); box-shadow: var(--shadow); }
       .network-banner { display: flex; align-items: center; gap: 14px; margin-bottom: 18px; padding: 15px 18px; }
@@ -132,11 +133,22 @@
       .diagnostic-panel { margin-top: 18px; padding: 20px; }
       .diagnostic-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; }
       .diagnostic-head p { margin: 4px 0 0; color: var(--muted); font-size: .78rem; }
-      .diagnostic-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+      .diagnostic-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
       .diagnostic-card { min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 9px; background: #fbfcfa; }
       .diagnostic-card span { display: block; color: var(--muted); font-size: .7rem; }
       .diagnostic-card strong { display: block; margin-top: 5px; overflow-wrap: anywhere; font-size: .78rem; }
-      .debug { max-height: 280px; margin: 0; padding: 14px; overflow: auto; white-space: pre-wrap; border-radius: 9px; background: #172e30; color: #d9ebe0; font: .76rem/1.5 ui-monospace, Consolas, monospace; }
+      .diagnostic-steps { display: grid; gap: 8px; margin: 0 0 14px; padding: 0; list-style: none; }
+      .diagnostic-step { padding: 10px 12px; border-left: 4px solid var(--muted); border-radius: 8px; background: #fbfcfa; }
+      .diagnostic-step.ok { border-left-color: var(--green); }
+      .diagnostic-step.check { border-left-color: var(--accent); }
+      .diagnostic-step.pending { border-left-color: #8b9aa5; }
+      .diagnostic-step.error { border-left-color: var(--danger); }
+      .diagnostic-step > div { display: flex; justify-content: space-between; gap: 12px; }
+      .diagnostic-step > div span { color: var(--muted); font-size: .74rem; font-weight: 700; }
+      .diagnostic-step p, .diagnostic-step small { display: block; margin: 4px 0 0; color: var(--muted); font-size: .76rem; line-height: 1.4; }
+      .diagnostic-details { margin-top: 12px; }
+      .diagnostic-details summary { cursor: pointer; color: var(--blue); font-size: .82rem; font-weight: 700; }
+      .debug { max-height: 280px; margin: 10px 0 0; padding: 14px; overflow: auto; white-space: pre-wrap; border-radius: 9px; background: #172e30; color: #d9ebe0; font: .76rem/1.5 ui-monospace, Consolas, monospace; }
 
       #requests-section, #streams-section { margin-top: 18px; padding: 20px; }
       #requests-section h2, #streams-section h2 { margin-bottom: 4px; }
@@ -225,12 +237,13 @@
             <div class="identity-form"><label for="name">Nom visible</label><input id="name" maxlength="80" /><button id="save-name" class="secondary">Enregistrer</button></div>
             <div class="utility-row cast-controls" id="share-controls"><button id="stop-cast" class="danger hidden">Arrêter ma diffusion</button><span id="cast-state" class="cast-state">Aucune diffusion locale active.</span></div>
             <div class="logs"><button id="copy-logs" class="secondary">Copier les logs des dernières 24 h</button><button id="download-logs" class="secondary">Télécharger les logs</button><span id="logs-status" class="logs-status">Les logs restent sur ce PC et sont supprimés après 24 h.</span></div>
-            <div class="logs"><button id="debug-toggle" class="secondary">Mode débogage réseau</button></div>
+            <div class="logs"><button id="refresh-network" class="secondary">Actualiser le réseau</button><button id="debug-toggle" class="secondary">Afficher les détails réseau</button><span id="network-refresh-status" class="logs-status" aria-live="polite">Dernière actualisation : aucune.</span></div>
           </section>
-          <section id="debug-section" class="diagnostic-panel hidden">
-            <div class="diagnostic-head"><div><h2>Diagnostic réseau</h2><p>Les résultats sont mesurés localement et restent sur ce PC.</p></div><button id="debug-refresh" class="secondary">Actualiser</button></div>
-            <div class="diagnostic-grid"><div class="diagnostic-card"><span>Agent local</span><strong id="diagnostic-local">En attente…</strong></div><div class="diagnostic-card"><span>Interface annoncée</span><strong id="diagnostic-interface">En attente…</strong></div><div class="diagnostic-card"><span>Participants connus</span><strong id="diagnostic-peers">En attente…</strong></div></div>
-            <pre id="debug-output" class="debug">Diagnostic en attente…</pre>
+          <section id="debug-section" class="diagnostic-panel">
+            <div class="diagnostic-head"><div><h2>Diagnostic réseau</h2><p>Résumé local priorisé ; les détails techniques restent repliables.</p></div><button id="debug-refresh" class="secondary">Actualiser</button></div>
+            <div class="diagnostic-grid"><div class="diagnostic-card"><span>Agent local</span><strong id="diagnostic-local">En attente…</strong></div><div class="diagnostic-card"><span>Interface annoncée</span><strong id="diagnostic-interface">En attente…</strong></div><div class="diagnostic-card"><span>Réseau / SSID</span><strong id="diagnostic-network">En attente…</strong></div><div class="diagnostic-card"><span>Découverte UDP</span><strong id="diagnostic-discovery">En attente…</strong></div><div class="diagnostic-card"><span>Participants connus</span><strong id="diagnostic-peers">En attente…</strong></div></div>
+            <ol id="diagnostic-steps" class="diagnostic-steps" aria-live="polite"><li class="diagnostic-step pending"><div><strong>Diagnostic local</strong><span>En attente</span></div><p>Actualisez pour mesurer le réseau.</p></li></ol>
+            <details id="debug-details" class="diagnostic-details"><summary>Détails techniques</summary><pre id="debug-output" class="debug">Diagnostic en attente…</pre></details>
           </section>
           <div class="content-grid" id="participants-section">
             <section class="panel"><div class="panel-heading"><div><h2>Participants découverts sur le LAN</h2><p>Autorisez un PC avant toute demande de flux.</p></div><span class="state-chip ok">Découverte locale</span></div><div id="peers"></div></section>

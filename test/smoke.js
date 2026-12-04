@@ -72,6 +72,10 @@ try {
   assert.equal(diagnostics.status, 200);
   assert.equal(diagnostics.body.transport.internetRequired, false);
   assert.ok(Array.isArray(diagnostics.body.interfaces));
+  assert.ok(["wifi", "ethernet", "unknown"].includes(diagnostics.body.network.linkType));
+  assert.ok(Array.isArray(diagnostics.body.steps));
+  assert.deepEqual(diagnostics.body.steps.map((step) => step.id), ["local-agent", "local-network", "udp-discovery", "identity", "authorization", "tcp", "webrtc"]);
+  assert.equal(typeof diagnostics.body.discovery.bound, "boolean");
   await sendDiscoveryAnnouncement();
   await new Promise((resolve) => setTimeout(resolve, 250));
   const discovered = await request(httpPort, "/api/peers");

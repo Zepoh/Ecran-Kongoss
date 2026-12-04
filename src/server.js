@@ -1,10 +1,15 @@
 import http from "node:http";
 import os from "node:os";
 import crypto from "node:crypto";
+import { execFile } from "node:child_process";
 import dgram from "node:dgram";
 import fs from "node:fs";
 import path from "node:path";
+import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
+import { parseNetshWifiInterfaces } from "./network-diagnostics.js";
+
+const execFileAsync = promisify(execFile);
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const publicDir = path.join(__dirname, "public");
@@ -35,10 +40,21 @@ const HTTP_PORT = Number(process.env.EK_PORT || 47890);
 const DISCOVERY_PORT = Number(process.env.EK_DISCOVERY_PORT || 47891);
 const DISCOVERY_INTERVAL_MS = 2000;
 const NETWORK_REFRESH_INTERVAL_MS = 2000;
+const WIFI_SSID_CACHE_MS = 2000;
 const PEER_TTL_MS = 6500;
 const SIGNAL_TTL_MS = 30 * 1000;
 const peers = new Map();
 const signalQueues = [];
+const discoveryState = {
+  bound: false,
+  bindError: null,
+  lastError: null,
+  lastReceivedAt: null,
+  lastSentAt: null,
+  receivedCount: 0,
+  sentCount: 0,
+};
+let wifiContextCache = { expiresAt: 0, interfaceName: null, value: null };
 let castState = { active: false, source: null };
 
 function safeLogDetails(value) {
@@ -277,6 +293,48 @@ function selectAdvertisedInterface() {
     || { address: "127.0.0.1", netmask: "255.0.0.0", interfaceName: "loopback", score: 0 };
 }
 
+function isWifiInterface(interfaceName) {
+  return /wi-?fi|wlan|wireless/i.test(interfaceName || "");
+}
+
+async function readWifiContext() {
+  const interfaceName = selectedInterface.interfaceName;
+  const linkType = isWifiInterface(interfaceName)
+    ? "wifi"
+    : interfaceName === "loopback" || selectedInterface.address === "127.0.0.1" ? "unknown" : "ethernet";
+  if (wifiContextCache.value && wifiContextCache.interfaceName === interfaceName && wifiContextCache.expiresAt > Date.now()) return wifiContextCache.value;
+
+  const base = {
+    linkType,
+    ssid: null,
+    ssidAvailable: false,
+    ssidSource: "netsh",
+    reason: null,
+  };
+  if (linkType !== "wifi") {
+    const value = { ...base, reason: linkType === "ethernet" ? "ethernet" : "unsupported-interface" };
+    wifiContextCache = { expiresAt: Date.now() + WIFI_SSID_CACHE_MS, interfaceName, value };
+    return value;
+  }
+  if (process.platform !== "win32") {
+    const value = { ...base, reason: "windows-only" };
+    wifiContextCache = { expiresAt: Date.now() + WIFI_SSID_CACHE_MS, interfaceName, value };
+    return value;
+  }
+  try {
+    const { stdout } = await execFileAsync("netsh", ["wlan", "show", "interfaces"], { timeout: 2000, windowsHide: true, maxBuffer: 256 * 1024 });
+    const entries = parseNetshWifiInterfaces(stdout);
+    const selected = entries.find((entry) => entry.name === interfaceName) || entries[0];
+    const value = selected ? { ...base, ssid: selected.ssid, ssidAvailable: true } : { ...base, reason: "ssid-unavailable" };
+    wifiContextCache = { expiresAt: Date.now() + WIFI_SSID_CACHE_MS, interfaceName, value };
+    return value;
+  } catch (error) {
+    const value = { ...base, reason: error.code === "ENOENT" ? "netsh-unavailable" : "netsh-failed" };
+    wifiContextCache = { expiresAt: Date.now() + WIFI_SSID_CACHE_MS, interfaceName, value };
+    return value;
+  }
+}
+
 let selectedInterface = selectAdvertisedInterface();
 let advertisedHost = selectedInterface.address;
 
@@ -287,6 +345,7 @@ function refreshAdvertisedInterface() {
   const previous = { interfaceName: selectedInterface.interfaceName, host: advertisedHost };
   selectedInterface = nextInterface;
   advertisedHost = nextInterface.address;
+  wifiContextCache = { expiresAt: 0, interfaceName: null, value: null };
   appendActivityLog("network-interface-changed", {
     previousInterfaceName: previous.interfaceName,
     previousHost: previous.host,
@@ -309,6 +368,64 @@ function discoveryTargets() {
   const broadcast = ipv4Broadcast(selectedInterface.address, selectedInterface.netmask);
   if (broadcast) targets.add(broadcast);
   return [...targets];
+}
+
+function diagnosticSteps(network) {
+  const localReady = Boolean(server.listening && advertisedHost && HTTP_PORT && DISCOVERY_PORT);
+  const networkReady = selectedInterface.address !== "127.0.0.1" && selectedInterface.score > -1000;
+  const hasDiscoveredPeer = peers.size > 0;
+  const trustedPeer = Array.from(peers.values()).some((peer) => isPeerTrusted(peer));
+  return [
+    {
+      id: "local-agent",
+      label: "Agent local",
+      status: localReady ? "ok" : "error",
+      evidence: localReady ? `${advertisedHost} · TCP ${HTTP_PORT} · UDP ${DISCOVERY_PORT}` : "Agent ou ports locaux indisponibles",
+      cause: localReady ? null : "Agent arrêté ou port local non disponible.",
+    },
+    {
+      id: "local-network",
+      label: "Réseau local",
+      status: networkReady && (network.ssidAvailable || network.linkType !== "wifi") ? "ok" : networkReady ? "check" : "error",
+      evidence: `${network.linkType} · ${selectedInterface.interfaceName} · ${selectedInterface.address}/${selectedInterface.netmask}${network.ssid ? ` · SSID ${network.ssid}` : ""}`,
+      cause: networkReady ? network.reason || null : "Aucune interface locale exploitable n’est sélectionnée.",
+    },
+    {
+      id: "udp-discovery",
+      label: "Découverte UDP",
+      status: discoveryState.bindError ? "error" : discoveryState.lastReceivedAt || hasDiscoveredPeer ? "ok" : discoveryState.bound ? "check" : "pending",
+      evidence: `${discoveryState.sentCount} annonce(s) envoyée(s) · ${discoveryState.receivedCount} reçue(s) · ${hasDiscoveredPeer ? `${peers.size} pair(s)` : "aucun pair"}`,
+      cause: discoveryState.bindError || (!discoveryState.lastReceivedAt ? "Aucune annonce UDP distante reçue : vérifier réseau commun, isolation Wi-Fi et pare-feu UDP." : null),
+    },
+    {
+      id: "identity",
+      label: "Identité distante",
+      status: hasDiscoveredPeer ? "ok" : "pending",
+      evidence: hasDiscoveredPeer ? `${peers.size} identité(s) reçue(s)` : "Aucune identité distante à comparer",
+      cause: hasDiscoveredPeer ? null : "La vérification attend une découverte UDP.",
+    },
+    {
+      id: "authorization",
+      label: "Autorisation",
+      status: trustedPeer ? "ok" : hasDiscoveredPeer ? "check" : "pending",
+      evidence: trustedPeer ? "Au moins un pair autorisé" : hasDiscoveredPeer ? "Pair(s) découvert(s), aucun pair autorisé" : "Aucun pair découvert",
+      cause: trustedPeer ? null : hasDiscoveredPeer ? "Autoriser la même identité sur les deux PC avant de demander un flux." : "La vérification attend une découverte UDP.",
+    },
+    {
+      id: "tcp",
+      label: "Disponibilité TCP",
+      status: hasDiscoveredPeer ? "pending" : "pending",
+      evidence: hasDiscoveredPeer ? "Test ciblé disponible sur chaque pair" : "Aucun pair à tester",
+      cause: hasDiscoveredPeer ? "Le bouton de test TCP doit être lancé sur un pair précis." : "La découverte doit réussir avant le test TCP.",
+    },
+    {
+      id: "webrtc",
+      label: "WebRTC et première image",
+      status: "pending",
+      evidence: castState.active ? "Diffusion locale active ; aucune preuve de première image ici" : "Aucune session WebRTC active",
+      cause: "Un test TCP réussi ne suffit pas à valider le transport vidéo.",
+    },
+  ];
 }
 
 function json(res, status, body) {
@@ -534,12 +651,16 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/api/info") return json(res, 200, { id: peerId, name: peerName, version: APP_VERSION, host: advertisedHost, port: HTTP_PORT, casting: castState.active, castSource: castState.source });
     if (req.method === "GET" && url.pathname === "/api/diagnostics") {
       refreshAdvertisedInterface();
+      const network = await readWifiContext();
       return json(res, 200, {
         generatedAt: new Date().toISOString(),
         local: { id: peerId, name: peerName, host: advertisedHost, port: HTTP_PORT, discoveryPort: DISCOVERY_PORT },
-        selectedInterface: { name: selectedInterface.interfaceName, address: selectedInterface.address, netmask: selectedInterface.netmask, score: selectedInterface.score },
+        selectedInterface: { name: selectedInterface.interfaceName, address: selectedInterface.address, netmask: selectedInterface.netmask, score: selectedInterface.score, linkType: network.linkType, ssid: network.ssid },
+        network,
         interfaces: networkInterfaces().map((candidate) => ({ name: candidate.interfaceName, address: candidate.address, netmask: candidate.netmask, score: candidate.score })),
         peers: publicPeers().filter((peer) => !peer.self),
+        discovery: { ...discoveryState, targets: discoveryTargets() },
+        steps: diagnosticSteps(network),
         transport: { internetRequired: false, signaling: "LAN HTTP", media: "WebRTC host candidates", iceServers: 0, tcpConnectivityTest: "TCP agent port only" },
       });
     }
@@ -599,8 +720,9 @@ const server = http.createServer(async (req, res) => {
       }
     }
     if (req.method === "GET" && url.pathname === "/api/logs") {
-      const entries = readRecentActivityLogs();
-      return json(res, 200, { text: entries.map((entry) => JSON.stringify(entry)).join("\n"), count: entries.length, retentionHours: 24 });
+      const allEntries = readRecentActivityLogs();
+      const entries = allEntries.filter((entry) => entry.event !== "network-diagnostics-requested" || entry.details?.manual === true);
+      return json(res, 200, { text: entries.map((entry) => JSON.stringify(entry)).join("\n"), count: entries.length, omittedPeriodicDiagnostics: allEntries.length - entries.length, retentionHours: 24 });
     }
     if (req.method === "POST" && url.pathname === "/api/signal") return routeSignal(await requestBody(req), res);
     if (req.method === "POST" && url.pathname === "/internal/signal") {
@@ -648,11 +770,17 @@ const server = http.createServer(async (req, res) => {
 });
 
 const discovery = dgram.createSocket({ type: "udp4", reuseAddr: true });
-discovery.on("error", (error) => console.error(`[discovery] ${error.message}`));
+discovery.on("error", (error) => {
+  discoveryState.bound = false;
+  discoveryState.lastError = error.message;
+  console.error(`[discovery] ${error.message}`);
+});
 discovery.on("message", (buffer, rinfo) => {
   try {
     const message = JSON.parse(buffer.toString("utf8"));
     if (message.kind !== "ecran-kongoss/peer" || message.id === peerId) return;
+    discoveryState.lastReceivedAt = new Date().toISOString();
+    discoveryState.receivedCount += 1;
     if (!message.host || !message.port || !message.publicKey) return;
     rememberPeer({ id: message.id, name: message.name, host: message.host, port: message.port, publicKey: message.publicKey, casting: message.casting, castSource: message.castSource }, "peer-discovered");
   } catch {
@@ -662,7 +790,16 @@ discovery.on("message", (buffer, rinfo) => {
 function announce() {
   refreshAdvertisedInterface();
   const payload = Buffer.from(JSON.stringify({ kind: "ecran-kongoss/peer", id: peerId, name: peerName, host: advertisedHost, port: HTTP_PORT, publicKey, casting: castState.active, castSource: castState.source }));
-  for (const target of discoveryTargets()) discovery.send(payload, 0, payload.length, DISCOVERY_PORT, target);
+  for (const target of discoveryTargets()) {
+    discovery.send(payload, 0, payload.length, DISCOVERY_PORT, target, (error) => {
+      if (error) {
+        discoveryState.lastError = error.message;
+        return;
+      }
+      discoveryState.sentCount += 1;
+      discoveryState.lastSentAt = new Date().toISOString();
+    });
+  }
   cleanPeers();
 }
 
@@ -675,6 +812,9 @@ function bindDiscovery() {
   return new Promise((resolve, reject) => {
     const onError = (error) => {
       discovery.off("error", onError);
+      discoveryState.bound = false;
+      discoveryState.bindError = error.message;
+      discoveryState.lastError = error.message;
       if (error.code === "EADDRINUSE") {
         reject(new Error(`Le port UDP ${DISCOVERY_PORT} est déjà utilisé par un autre processus. Fermez l’application qui l’utilise ou choisissez un autre port avec EK_DISCOVERY_PORT.`));
         return;
@@ -685,6 +825,9 @@ function bindDiscovery() {
     discovery.bind(DISCOVERY_PORT, "0.0.0.0", () => {
       discovery.off("error", onError);
       discovery.setBroadcast(true);
+      discoveryState.bound = true;
+      discoveryState.bindError = null;
+      discoveryState.lastError = null;
       resolve();
     });
   });
@@ -717,7 +860,10 @@ function closeListeningResources() {
     new Promise((resolve) => {
       try {
         discovery.address();
-        discovery.close(() => resolve());
+        discovery.close(() => {
+          discoveryState.bound = false;
+          resolve();
+        });
       } catch {
         resolve();
       }

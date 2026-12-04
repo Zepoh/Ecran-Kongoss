@@ -16,15 +16,20 @@ const castStateEl = document.querySelector("#cast-state");
 const roleEl = document.querySelector("#role");
 const copyLogsEl = document.querySelector("#copy-logs");
 const logsStatusEl = document.querySelector("#logs-status");
+const refreshNetworkEl = document.querySelector("#refresh-network");
+const networkRefreshStatusEl = document.querySelector("#network-refresh-status");
 const debugToggleEl = document.querySelector("#debug-toggle");
 const debugRefreshEl = document.querySelector("#debug-refresh");
 const debugOutputEl = document.querySelector("#debug-output");
-const debugSectionEl = document.querySelector("#debug-section");
+const debugDetailsEl = document.querySelector("#debug-details");
 const identityNameEl = document.querySelector("#identity-name");
 const appVersionEl = document.querySelector("#app-version");
 const diagnosticLocalEl = document.querySelector("#diagnostic-local");
 const diagnosticInterfaceEl = document.querySelector("#diagnostic-interface");
 const diagnosticPeersEl = document.querySelector("#diagnostic-peers");
+const diagnosticNetworkEl = document.querySelector("#diagnostic-network");
+const diagnosticDiscoveryEl = document.querySelector("#diagnostic-discovery");
+const diagnosticStepsEl = document.querySelector("#diagnostic-steps");
 const connections = new Map();
 const pendingCandidates = new Map();
 const pendingViewerRequests = new Map();
@@ -40,6 +45,8 @@ let debugTimer;
 let identity;
 let peerListSignature = "";
 let activeCast = null;
+let diagnosticSignature = "";
+let refreshInFlight = false;
 
 const escapeHtml = (value) => String(value).replace(/[&<>'"]/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" }[character]));
 
@@ -226,14 +233,26 @@ document.addEventListener("fullscreenchange", () => {
   }
 });
 
+const diagnosticStatusLabels = { ok: "OK", check: "À vérifier", pending: "En attente", error: "Échec" };
+
+function diagnosticStatusLabel(status) {
+  return diagnosticStatusLabels[status] || "En attente";
+}
+
 function formatDiagnostics(report) {
+  const network = report.network || {};
+  const steps = report.steps || [];
   const lines = [
     "Écran-Kongoss — mode débogage réseau",
     `Généré : ${report.generatedAt}`,
     `PC local : ${report.local.name} · ${report.local.host}:${report.local.port}`,
-    `Interface annoncée : ${report.selectedInterface.name} · ${report.selectedInterface.address}/${report.selectedInterface.netmask}`,
+    `Réseau local : ${network.linkType || "inconnu"} · ${report.selectedInterface.name} · ${report.selectedInterface.address}/${report.selectedInterface.netmask}${network.ssid ? ` · SSID ${network.ssid}` : ""}`,
     `Ports : TCP ${report.local.port} · UDP découverte ${report.local.discoveryPort}`,
+    `Découverte : ${report.discovery?.sentCount || 0} annonce(s) envoyée(s) · ${report.discovery?.receivedCount || 0} reçue(s) · dernières réception/envoi : ${report.discovery?.lastReceivedAt || "aucune"} / ${report.discovery?.lastSentAt || "aucun"}`,
     `Transport : ${report.transport.media} · serveurs ICE ${report.transport.iceServers} · Internet requis : non`,
+    "",
+    "Étapes prioritaires :",
+    ...steps.map((step) => `- [${diagnosticStatusLabel(step.status)}] ${step.label} — ${step.evidence}${step.cause ? ` · Cause probable : ${step.cause}` : ""}`),
     "",
     "Interfaces candidates :",
     ...report.interfaces.map((item) => `- ${item.name} · ${item.address}/${item.netmask} · score ${item.score}`),
@@ -248,33 +267,68 @@ function formatDiagnostics(report) {
 
 function renderDiagnosticSummary(report) {
   if (diagnosticLocalEl) diagnosticLocalEl.textContent = `${report.local.name} · ${report.local.host}:${report.local.port}`;
+  const network = report.network || {};
   if (diagnosticInterfaceEl) diagnosticInterfaceEl.textContent = `${report.selectedInterface.name} · ${report.selectedInterface.address}/${report.selectedInterface.netmask}`;
+  if (diagnosticNetworkEl) diagnosticNetworkEl.textContent = network.ssid || (network.linkType === "ethernet" ? "Ethernet" : network.reason || "Information indisponible");
+  if (diagnosticDiscoveryEl) diagnosticDiscoveryEl.textContent = report.discovery?.lastReceivedAt ? `${report.peers.length} pair(s) · UDP reçu` : `${report.peers.length} pair(s) · UDP à vérifier`;
   if (diagnosticPeersEl) diagnosticPeersEl.textContent = report.peers.length ? `${report.peers.length} participant(s)` : "Aucun participant";
+  if (diagnosticStepsEl) {
+    diagnosticStepsEl.innerHTML = (report.steps || []).map((step) => `<li class="diagnostic-step ${escapeHtml(step.status)}"><div><strong>${escapeHtml(step.label)}</strong><span>${escapeHtml(diagnosticStatusLabel(step.status))}</span></div><p>${escapeHtml(step.evidence)}</p>${step.cause ? `<small>Cause probable : ${escapeHtml(step.cause)}</small>` : ""}</li>`).join("");
+  }
 }
 
-async function refreshDiagnostics() {
+async function refreshDiagnostics({ manual = false } = {}) {
   try {
     const report = await api("/api/diagnostics");
     renderDiagnosticSummary(report);
     debugOutputEl.textContent = formatDiagnostics(report);
-    logActivity("network-diagnostics-requested", { interfaceName: report.selectedInterface.name, host: report.selectedInterface.address, peerCount: report.peers.length });
+    const nextSignature = (report.steps || []).map((step) => `${step.id}:${step.status}:${step.evidence}:${step.cause || ""}`).join("|");
+    if (manual || nextSignature !== diagnosticSignature) {
+      diagnosticSignature = nextSignature;
+      logActivity("network-diagnostics-requested", { interfaceName: report.selectedInterface.name, host: report.selectedInterface.address, peerCount: report.peers.length, manual });
+    }
+    return report;
   } catch (error) {
     debugOutputEl.textContent = `Diagnostic indisponible : ${error.message}`;
+    if (manual) throw error;
+    return null;
   }
 }
 
 function toggleDebugMode() {
-  const opening = debugSectionEl.classList.contains("hidden");
-  debugSectionEl.classList.toggle("hidden", !opening);
-  debugToggleEl.textContent = opening ? "Fermer le mode débogage" : "Mode débogage réseau";
+  const opening = !debugDetailsEl.open;
+  debugDetailsEl.open = opening;
+  debugToggleEl.textContent = opening ? "Masquer les détails réseau" : "Afficher les détails réseau";
   if (opening) {
-    refreshDiagnostics();
+    refreshDiagnostics({ manual: true });
     debugTimer = setInterval(refreshDiagnostics, 5000);
     logActivity("debug-mode-opened");
   } else {
     clearInterval(debugTimer);
     debugTimer = undefined;
     logActivity("debug-mode-closed");
+  }
+}
+
+async function refreshAllNetwork() {
+  if (refreshInFlight) return;
+  refreshInFlight = true;
+  refreshNetworkEl.disabled = true;
+  debugRefreshEl.disabled = true;
+  refreshNetworkEl.setAttribute("aria-busy", "true");
+  networkRefreshStatusEl.textContent = "Actualisation en cours…";
+  try {
+    const [report] = await Promise.all([refreshDiagnostics({ manual: true }), refreshPeers()]);
+    networkRefreshStatusEl.textContent = report ? `Diagnostic mis à jour à ${new Date().toLocaleTimeString()}.` : "Diagnostic indisponible.";
+    if (report) setStatus("Réseau et découverte actualisés.");
+  } catch (error) {
+    networkRefreshStatusEl.textContent = `Actualisation impossible : ${error.message}`;
+    setStatus(`Actualisation impossible : ${error.message}`, true);
+  } finally {
+    refreshInFlight = false;
+    refreshNetworkEl.disabled = false;
+    debugRefreshEl.disabled = false;
+    refreshNetworkEl.removeAttribute("aria-busy");
   }
 }
 
@@ -822,9 +876,10 @@ copyLogsEl.onclick = copyLogs;
 document.querySelector("#download-logs").onclick = downloadLogs;
 debugToggleEl.onclick = toggleDebugMode;
 document.querySelector('a[href="#debug-section"]').onclick = () => {
-  if (debugSectionEl.classList.contains("hidden")) toggleDebugMode();
+  if (!debugDetailsEl.open) toggleDebugMode();
 };
-debugRefreshEl.onclick = refreshDiagnostics;
+refreshNetworkEl.onclick = refreshAllNetwork;
+debugRefreshEl.onclick = refreshAllNetwork;
 startCastEl.onclick = startCasting;
 stopCastEl.onclick = () => stopCasting("user");
 
@@ -836,7 +891,7 @@ async function init() {
   if (appVersionEl) appVersionEl.textContent = `v${identity.version || "inconnue"}`;
   document.title = `Écran-Kongoss · v${identity.version || "inconnue"}`;
   renderCastOverview();
-  await refreshPeers();
+  await Promise.all([refreshPeers(), refreshDiagnostics()]);
   setInterval(refreshPeers, 2000);
   setInterval(pollSignals, 250);
 }

@@ -20,7 +20,7 @@ app.whenReady().then(async () => {
         document.querySelector('.trust-panel').open = true;
         document.querySelector('#network-state').textContent = '1 participant découvert';
         document.querySelector('#status').textContent = '1 participant découvert sur le LAN.';
-        document.querySelector('#app-version').textContent = 'v0.2.1';
+        document.querySelector('#app-version').textContent = 'v0.3.0';
         new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       `);
       const result = await window.webContents.executeJavaScript(`(() => {

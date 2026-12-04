@@ -186,11 +186,16 @@ try {
   const saved = await request("POST", "/api/profile", { name: "Benilde" });
   assert.equal(saved.body.name, "Benilde");
   await request("POST", "/api/logs", { event: "profile-test-event", details: { role: "receiver" } });
+  await request("POST", "/api/logs", { event: "network-diagnostics-requested", details: { peerCount: 0 } });
+  await request("POST", "/api/logs", { event: "network-diagnostics-requested", details: { peerCount: 0, manual: true } });
   fs.mkdirSync(logDirectory, { recursive: true });
   const oldLogPath = path.join(logDirectory, "activity-2000-01-01-00.jsonl");
   fs.writeFileSync(oldLogPath, `${JSON.stringify({ timestamp: "2000-01-01T00:00:00.000Z", event: "old-event" })}\n`, "utf8");
   const logs = await request("GET", "/api/logs");
   assert.match(logs.body.text, /profile-test-event/);
+  assert.match(logs.body.text, /network-diagnostics-requested/);
+  assert.equal((logs.body.text.match(/network-diagnostics-requested/g) || []).length, 1);
+  assert.ok(logs.body.omittedPeriodicDiagnostics >= 1);
   assert.ok(!fs.existsSync(oldLogPath), "old logs should be deleted automatically");
   await stopServer(child);
   child = startServer();
