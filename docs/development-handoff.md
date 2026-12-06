@@ -76,4 +76,4 @@ Ne pas oublier **MW — multibureau Windows** dans l’expérience cible et les 
 
 ## Prochaine action
 
-Faire valider d’abord les retours depuis l’étape 3 et les deux accès à l’aide de 0.5.3 sur le PC A, ainsi que le rendu et la fermeture/réouverture, puis effectuer les essais Windows–Windows, notamment avec Ethernet actif mais sans route par défaut et Wi‑Fi actif. En cas d’échec, collecter version et logs récents des deux PC, vérifier leur identité et leur adresse actuelles avant de modifier la signalisation. La future maquette de la page d’aide reste attendue.
+Installer 0.5.4 sur les deux PC et confirmer le bouton Plein écran dans l’application Windows réceptrice. Le partage vidéo Windows–Windows est confirmé pour un scénario. Compléter séparément les cas demande acceptée/refusée, révocation, ouverture/fermeture plein écran et récupération après actualisation. Tester ensuite l’environnement Ethernet connecté sans route par défaut avec Wi‑Fi actif. En cas d’échec, collecter version et logs récents des deux PC, vérifier leur identité et leur adresse actuelles avant de modifier la signalisation. La future maquette de la page d’aide reste attendue.
