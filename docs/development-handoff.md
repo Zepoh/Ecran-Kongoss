@@ -1,11 +1,11 @@
-# Reprise du développement — 3 décembre 2026
+# Reprise du développement — 6 décembre 2026
 
 ## Projet et environnement
 
 - Dépôt : https://github.com/Zepoh/Ecran-Kongoss
 - Dossier : `D:\Projets\ecran-kongoss-developpement`.
-- Version de cette livraison : **0.5.1**.
-- Installeur local : `dist\Écran-Kongoss Setup 0.5.1.exe` (les artefacts dist sont ignorés par Git ; un git pull ne les télécharge pas).
+- Version de cette livraison : **0.5.2**.
+- Installeur local : `dist\Écran-Kongoss Setup 0.5.2.exe` (les artefacts dist sont ignorés par Git ; un git pull ne les télécharge pas).
 - Branche d’intégration courante de cette tranche : `codex/fix-ssid-retrieval`.
 - Branche précédente : `codex/manual-network-interface-selection`.
 - Préserver le dossier non suivi `test utilisateur/` : il appartient à l’utilisateur.
@@ -48,15 +48,20 @@ La version 0.4.1 corrige la récupération du SSID après installation : `netsh.
 
 La version 0.5.0 adapte la coque de l’application au parcours Figma en trois étapes : configuration réseau, découverte et partage. Elle conserve les API LAN/WebRTC existantes, affiche le contexte réseau réel dans l’en-tête, regroupe les participants selon leur autorisation, ajoute l’état vide de découverte, affiche un aperçu et les paramètres réels de la diffusion, ajoute la pause locale de lecture et lance un premier test TCP automatique à la détection d’un nouveau pair. Les tests TCP ultérieurs restent manuels.
 
-La version 0.5.1 aligne les états de configuration, découverte et partage sur les écrans Figma : en-tête réseau repositionné, réglages de connexion côte à côte, résumé de situation local, diagnostic vertical priorisé, état vide de découverte, lancement de diffusion et vue de diffusion active. Elle conserve les comportements LAN/WebRTC et rend l’actualisation globale visible dans chaque contexte.
+La version 0.5.1 avait tenté l’alignement Figma, mais le retour utilisateur a confirmé des écarts visuels et une exception Electron à la réouverture. Ne pas considérer ses anciens tests de disposition comme une preuve de fidélité.
+
+La version 0.5.2 reprend les six écrans depuis leurs contextes Figma détaillés (38:2, 30:2, 17:40, 17:77, 64:443 et 64:452). Manrope, Inter et les SVG sont embarqués hors ligne. Le diagnostic ne déploie que le premier contrôle non résolu ; les autres preuves restent dans les détails. L’aide et les journaux retrouvent leur carte, la diffusion active remplace le lancement, le titre annoncé est éditable et le lecteur distant occupe la largeur prévue. L’identité, l’autorisation, la révocation, les états et les mesures restent réels, sans données de maquette dans l’application.
+
+La réouverture ne réutilise plus une BrowserWindow détruite : référence effacée à la fermeture, création concurrente mutualisée, callbacks protégés et arrêt borné à trois secondes. Une réouverture demandée pendant l’arrêt provoque une relance après celui-ci. Voir docs/ui-review-0.5.2.md pour les preuves et limites.
 
 ## Vérifications et limites
 
 - `npm test` couvre syntaxe, smoke, protocole de diffusion, cycle agent, script installateur, profils/logs et assertions structurelles UI.
-- `.\node_modules\.bin\electron.cmd test/visual-layout.cjs` contrôle cinq largeurs dans Electron avec des participants fictifs et produit des captures dans work/ui-review/.
+- `npm run visual-test` exécute les fonctions d’affichage de production sur six états et six largeurs (1440, 1280, 1024, 900, 680, 390), avec polices et SVG locaux ; captures dans work/ui-review-0.5.2/.
+- `npm run desktop-lifecycle-test` vérifie les courses à la réouverture ; `electron test/desktop-smoke.cjs` démarre puis ferme le vrai main Electron avec un profil et des ports isolés.
 - `npm run package:windows` génère l’installeur NSIS local.
 - Les captures vérifient la disposition, pas les états d’une session réseau réelle.
-- Installation, réception vidéo, demandes, révocation, plein écran, SSID, changement d’interface et premier test automatique sur les deux installations 0.5.1 restent à vérifier avec l’utilisateur.
+- Installation, réception vidéo, demandes, révocation, plein écran, SSID, changement d’interface et premier test automatique sur les deux installations 0.5.2 restent à vérifier avec l’utilisateur.
 - Le paquet n’est pas signé. La mesure mémoire, les tests Linux, le fonctionnement hors Internet reproductible et le durcissement sécurité restent dans la feuille de route.
 
 ## Règles de travail
@@ -67,4 +72,4 @@ Ne pas oublier **MW — multibureau Windows** dans l’expérience cible et les 
 
 ## Prochaine action
 
-Générer l’installeur 0.5.1 après les tests, puis effectuer les essais Windows–Windows avec les deux installations, notamment avec Ethernet actif mais sans route par défaut et Wi‑Fi actif. En cas d’échec, collecter version et logs récents des deux PC, vérifier leur identité et leur adresse actuelles avant de modifier la signalisation. Continuer la roadmap avec des étapes courtes et vérifiées ; ne pas ajouter d’éléments visuels sans contrôler le rendu réel.
+Faire valider d’abord le rendu et la fermeture/réouverture de 0.5.2 sur le PC A, puis effectuer les essais Windows–Windows, notamment avec Ethernet actif mais sans route par défaut et Wi‑Fi actif. En cas d’échec, collecter version et logs récents des deux PC, vérifier leur identité et leur adresse actuelles avant de modifier la signalisation.

@@ -724,7 +724,7 @@ function serveStatic(req, res) {
   const relative = pathname === "/" ? "index.html" : pathname.replace(/^\//, "");
   const filePath = path.resolve(publicDir, relative);
   if (!filePath.startsWith(publicDir) || !fs.existsSync(filePath)) return notFound(res);
-  const contentTypes = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8" };
+  const contentTypes = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".ttf": "font/ttf", ".png": "image/png" };
   res.writeHead(200, { "Content-Type": contentTypes[path.extname(filePath)] || "application/octet-stream", "Cache-Control": "no-store" });
   fs.createReadStream(filePath).pipe(res);
 }
