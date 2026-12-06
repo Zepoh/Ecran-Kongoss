@@ -3,6 +3,7 @@ import fs from "node:fs";
 
 const app = fs.readFileSync(new URL("../src/public/app.js", import.meta.url), "utf8");
 const html = fs.readFileSync(new URL("../src/public/index.html", import.meta.url), "utf8");
+const css = fs.readFileSync(new URL("../src/public/styles.css", import.meta.url), "utf8");
 
 assert.match(app, /fullscreen-fallback/);
 assert.match(app, /webkitRequestFullscreen/);
@@ -20,7 +21,7 @@ assert.match(app, /automaticConnectivityTested/);
 assert.match(app, /testConnectivity\(peer\.id, \{ automatic: true, refreshBefore: false \}\)/);
 assert.match(app, /Test automatique/);
 assert.match(app, /Actualisation globale en cours/);
-assert.match(html, /\.stream\.fullscreen-fallback/);
+assert.match(css, /\.stream\.fullscreen-fallback/);
 assert.match(html, /Afficher les détails réseau/);
 assert.match(html, /id="refresh-network"/);
 assert.match(html, /id="diagnostic-steps"/);

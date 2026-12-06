@@ -3,6 +3,8 @@ import { app, BrowserWindow, desktopCapturer, dialog, session } from "electron";
 let agentModule;
 let mainWindow;
 let stopping = false;
+let creatingWindow;
+let reopenAfterStop = false;
 
 function isLocalAppOrigin(value) {
   try {
@@ -54,8 +56,13 @@ if (!hasLock) {
   app.quit();
 } else {
   app.on("second-instance", () => {
-    if (!mainWindow) return;
+    if (stopping) { reopenAfterStop = true; return; }
+    if (!mainWindow || mainWindow.isDestroyed()) {
+      app.whenReady().then(createWindow).catch(reportStartupError);
+      return;
+    }
     if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
     mainWindow.focus();
   });
 
@@ -65,9 +72,17 @@ if (!hasLock) {
     await agentModule?.stopAgent();
   }
 
-  async function createWindow() {
+  function createWindow() {
+    if (stopping) return Promise.resolve();
+    if (creatingWindow) return creatingWindow;
+    creatingWindow = openWindow().finally(() => { creatingWindow = undefined; });
+    return creatingWindow;
+  }
+
+  async function openWindow() {
     agentModule = await import("../src/server.js");
     const agent = await agentModule.startAgent();
+    if (stopping) return;
     configureDisplayCapture();
     mainWindow = new BrowserWindow({
       width: 1280,
@@ -82,20 +97,38 @@ if (!hasLock) {
         sandbox: true,
       },
     });
-    mainWindow.once("ready-to-show", () => mainWindow.show());
-    await mainWindow.loadURL(`http://127.0.0.1:${agent.port}`);
+    const window = mainWindow;
+    window.once("closed", () => { if (mainWindow === window) mainWindow = undefined; });
+    window.once("ready-to-show", () => { if (!stopping && !window.isDestroyed()) window.show(); });
+    try {
+      await window.loadURL(`http://127.0.0.1:${agent.port}`);
+    } catch (error) {
+      if (!window.isDestroyed() && !stopping) throw error;
+    }
   }
 
-  app.whenReady().then(createWindow).catch(async (error) => {
+  async function reportStartupError(error) {
+    if (stopping) return;
     await stopApplication();
     dialog.showErrorBox("Écran-Kongoss", `Impossible de démarrer l’application : ${error.message}`);
     app.quit();
-  });
+  }
+  app.whenReady().then(createWindow).catch(reportStartupError);
 
   app.on("before-quit", (event) => {
     if (stopping) return;
     event.preventDefault();
-    stopApplication().finally(() => app.exit(0));
+    // A remote HTTP request must never keep a closed desktop instance alive.
+    let exited = false;
+    const finish = () => {
+      if (exited) return;
+      exited = true;
+      clearTimeout(deadline);
+      if (reopenAfterStop) app.relaunch();
+      app.exit(0);
+    };
+    const deadline = setTimeout(finish, 3000);
+    stopApplication().then(finish, finish);
   });
 
   app.on("window-all-closed", () => {
@@ -103,6 +136,6 @@ if (!hasLock) {
   });
 
   app.on("activate", () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow().catch((error) => dialog.showErrorBox("Écran-Kongoss", error.message));
+    if (!stopping && BrowserWindow.getAllWindows().length === 0) createWindow().catch(reportStartupError);
   });
 }

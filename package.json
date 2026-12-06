@@ -1,6 +1,6 @@
 {
   "name": "ecran-kongoss-poc",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "private": true,
   "description": "Preuve de concept LAN First pour Écran-Kongoss",
   "author": "Écran-Kongoss",
@@ -17,7 +17,9 @@
     "installer-test": "node test/installer-script.js",
     "profile-test": "node test/profile-persistence.js",
     "network-diagnostics-test": "node test/network-diagnostics.js",
-    "test": "npm run check && npm run network-diagnostics-test && npm run smoke && npm run casting-test && npm run agent-test && npm run installer-test && npm run profile-test && npm run ui-test",
+    "test": "npm run check && npm run desktop-lifecycle-test && npm run network-diagnostics-test && npm run smoke && npm run casting-test && npm run agent-test && npm run installer-test && npm run profile-test && npm run ui-test",
+    "desktop-lifecycle-test": "node --experimental-vm-modules test/desktop-lifecycle.js",
+    "visual-test": "electron test/journey-visual.cjs",
     "ui-test": "node test/ui-behavior.js"
   },
   "engines": {

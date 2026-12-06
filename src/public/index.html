@@ -4,333 +4,15 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Écran-Kongoss — PoC LAN</title>
-    <style>
-      :root {
-        color-scheme: light;
-        font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-        background: #f6f7f3;
-        color: #172e30;
-        --ink: #172e30;
-        --muted: #667775;
-        --line: #dce5de;
-        --panel: #ffffff;
-        --accent: #b94224;
-        --accent-dark: #8e2e1a;
-        --blue: #1f6388;
-        --green: #216c54;
-        --warning: #8a5a13;
-        --danger: #a72e22;
-        --shadow: 0 12px 32px rgba(37, 64, 55, .08);
-      }
-      * { box-sizing: border-box; }
-      body { margin: 0; min-width: 320px; background: #f6f7f3; }
-      button, input { font: inherit; }
-      button { border: 0; border-radius: 8px; background: var(--accent); color: #fff; padding: 10px 14px; cursor: pointer; transition: transform .15s ease, background .15s ease, box-shadow .15s ease; }
-      button:hover { background: var(--accent-dark); box-shadow: 0 4px 12px rgba(142, 46, 26, .18); }
-      button:active { transform: translateY(1px); }
-      button:disabled { cursor: wait; opacity: .55; box-shadow: none; }
-      button.secondary { background: #e8eeea; color: var(--ink); }
-      button.secondary:hover { background: #dbe6df; }
-      button.danger { background: var(--danger); }
-      button.danger:hover { background: #842219; }
-      a { color: inherit; text-decoration: none; }
-
-      .app-shell { min-height: 100vh; }
-
-      .app-header { display: flex; align-items: center; gap: 16px; min-height: 80px; padding: 22px 48px; background: var(--panel); border-bottom: 1px solid var(--line); }
-      .brand { display: flex; align-items: center; gap: 12px; }
-      .brand-logo { display: none; }
-      .brand-name { margin: 0; font-size: 1.45rem; font-weight: 800; letter-spacing: -.03em; white-space: nowrap; }
-      .tagline { display: none; }
-      .network-context { display: flex; align-items: center; gap: 10px; min-width: 0; margin-left: auto; color: var(--muted); font-size: 1rem; }
-      .network-context strong { color: var(--ink); font-size: 1.35rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-      .network-context .network-kind { white-space: nowrap; }
-      .network-context .network-icon { width: 28px; height: 28px; margin: 0; background: transparent; font-size: 1.35rem; }
-      .network-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-      .network-chip, .identity-chip { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 6px 10px; border-radius: 8px; white-space: nowrap; font-size: .76rem; }
-      .network-chip { background: #e6f2eb; color: var(--green); }
-      .network-dot { width: 8px; height: 8px; border-radius: 50%; background: #3b9b70; box-shadow: 0 0 0 3px rgba(59, 155, 112, .14); }
-      .identity-chip { background: #f4f6f2; color: var(--ink); }
-      .identity-chip strong { display: block; font-size: .8rem; }
-      .identity-chip small { display: block; color: var(--muted); font-size: .68rem; }
-      .help-link { color: var(--muted); font-size: .82rem; font-weight: 700; }
-      .help-link:hover { color: var(--ink); }
-
-      .workspace { display: block; min-height: calc(100vh - 80px); }
-      .sidebar { display: none; }
-
-      .main-content { min-width: 0; width: 100%; max-width: none; margin: 0 auto; padding: 0 0 32px; }
-      .flow-progress { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; padding: 22px max(48px, calc((100% - 1120px) / 2)); margin: 0; background: var(--panel); border-bottom: 1px solid var(--line); }
-      .flow-step { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 12px; align-items: center; min-width: 0; padding: 12px; border: 0; border-radius: 9px; background: transparent; color: var(--muted); text-align: left; }
-      .flow-step:hover { background: #f0f4ef; box-shadow: none; }
-      .flow-step.active { background: #e8f1eb; color: var(--ink); }
-      .flow-step.complete .flow-step-number { background: var(--green); color: #fff; }
-      .flow-step-number { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: #e8eeea; color: #596b66; font-weight: 800; }
-      .flow-step strong, .flow-step span { display: block; }
-      .flow-step strong { font-size: .78rem; }
-      .flow-step span { margin-top: 3px; font-size: .68rem; }
-      .hero { display: grid; grid-template-columns: minmax(0, 1fr) max-content; gap: 12px 20px; align-items: start; max-width: 1120px; margin: 32px auto 24px; }
-      .hero > div:first-child { min-width: 0; }
-      .eyebrow { margin: 0 0 4px; color: var(--muted); font-size: .68rem; font-weight: 800; letter-spacing: .08em; }
-      h1, h2, h3, p { word-break: break-word; }
-      h1 { margin: 0; font-size: clamp(1.8rem, 2vw, 2rem); line-height: 1.2; letter-spacing: -.03em; }
-      h2 { margin: 0; font-size: 1.15rem; letter-spacing: -.02em; }
-      h3 { margin: 0; font-size: .96rem; }
-      .hero-description { max-width: 620px; margin: 7px 0 0; color: var(--muted); font-size: .9rem; }
-      .hero-action { white-space: nowrap; justify-self: end; align-self: center; }
-      .status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-      .status.error { position: relative; width: auto; height: auto; overflow: visible; clip: auto; white-space: normal; grid-column: 1 / -1; margin: 0; padding: 12px 14px; border-radius: 9px; background: #fff0ed; color: var(--danger); font-size: .9rem; }
-      .status.error { background: #fff0ed; color: var(--danger); }
-      .role { display: inline-flex; align-items: center; width: fit-content; margin: 0; padding: 8px 12px; border-radius: 999px; font-size: .82rem; font-weight: 800; letter-spacing: .02em; }
-      .hero .role, .hero .cast-controls { display: none; }
-      .role-none { background: #e8edf2; color: #536271; }
-      .role-emitter { background: #e3eff8; color: #1f6388; }
-      .role-receiver { background: #e5f4eb; color: #216c54; }
-      .role-both { background: #f2e8ff; color: #6b2ba3; }
-      .identity-form, .utility-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-      .identity-form { margin-top: 0; }
-      .identity-form label { color: var(--muted); font-size: .88rem; }
-      input { min-width: 190px; padding: 10px 11px; border: 1px solid #bccbc2; border-radius: 8px; background: #fff; color: var(--ink); }
-      input:focus { outline: 3px solid rgba(185, 66, 36, .16); border-color: var(--accent); }
-      .cast-controls { margin-top: 0; }
-      .cast-state { color: var(--muted); font-size: .84rem; }
-      .logs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 0; }
-      .logs button { font-size: .82rem; }
-      .logs-status { color: var(--muted); font-size: .78rem; }
-      .logs-status[aria-live="assertive"] { color: var(--accent); font-weight: 700; }
-
-      .network-banner, .panel, .diagnostic-panel, .cast-overview, #requests-section, #streams-section, .network-setup, .help-card { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); box-shadow: var(--shadow); }
-      .network-banner { display: flex; align-items: center; gap: 14px; margin-bottom: 18px; padding: 15px 18px; }
-      .network-icon { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 11px; background: #e6f2eb; color: var(--green); font-size: 1.2rem; }
-      .network-copy { flex: 1; }
-      .network-copy strong { display: block; font-size: .92rem; }
-      .network-copy span { display: block; margin-top: 3px; color: var(--muted); font-size: .78rem; }
-      .network-state { padding: 6px 9px; border-radius: 7px; background: #e6f2eb; color: var(--green); font-size: .75rem; font-weight: 800; }
-
-      .content-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; max-width: 1120px; margin: 0 auto; align-items: start; }
-      .panel { padding: 20px; }
-      .panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 15px; }
-      .panel-heading p { margin: 0; color: var(--muted); font-size: .78rem; }
-      .peer, .request, .stream { display: grid; grid-template-columns: 26px 180px minmax(0, 1fr); gap: 32px; align-items: center; padding: 16px 24px; border-top: 1px solid #e5ebe6; }
-      .peer > span, .request > div, .stream > div { min-width: 0; overflow-wrap: anywhere; }
-      .peer:first-child, .request:first-child, .stream:first-child { border-top: 0; }
-      .peer strong { font-size: .96rem; }
-      .peer-device-icon { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 5px; background: #f6f7f3; color: var(--green); font-size: 1rem; }
-      .peer-identity { min-width: 0; }
-      .peer-profile { display: block; margin-top: 4px; color: var(--muted); font-size: .74rem; }
-      .peer-meta { display: block; margin-top: 4px; color: var(--muted); font-size: .78rem; }
-      .peer-status { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; margin-top: 7px; }
-      .peer-diagnostics { display: grid; grid-template-columns: 286px minmax(120px, 1fr) max-content; gap: 20px; align-items: center; min-width: 0; }
-      .peer-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; }
-      .peer-ip { color: var(--muted); font-size: .78rem; }
-      .peer-measurement .connectivity-measure { margin-right: 0; }
-      .peer-actions button { font-size: .78rem; }
-      .connectivity-measure { display: grid; min-width: 84px; gap: 2px; margin-right: auto; }
-      .connectivity-measure strong { font-size: .95rem; }
-      .connectivity-measure span { color: var(--muted); font-size: .68rem; }
-      .connectivity-measure.ok strong { color: var(--green); }
-      .connectivity-measure.error strong { color: var(--danger); }
-      .connectivity-measure.pending strong { color: var(--warning); }
-      .peer-trust, .role-badge, .state-chip { display: inline-flex; align-items: center; width: fit-content; padding: 5px 8px; border-radius: 6px; font-size: .72rem; font-weight: 800; }
-      .peer-trust.trusted, .state-chip.ok { background: #e5f4eb; color: var(--green); }
-      .peer-trust.untrusted, .state-chip.warning { background: #fff4d9; color: var(--warning); }
-      .peer-fingerprint { color: var(--muted); font-size: .72rem; }
-      .share-active { color: var(--green); font-size: .78rem; font-weight: 800; }
-      .share-disabled { color: var(--warning); font-size: .78rem; font-weight: 700; }
-      .connectivity-status { flex-basis: 100%; color: var(--muted); font-size: .74rem; font-weight: 700; text-align: right; }
-      .connectivity-status.ok { color: var(--green); }
-      .connectivity-status.error { color: var(--danger); }
-      .connectivity-status.pending { color: var(--warning); }
-      .trust-panel { padding: 14px 18px; border: 1px solid #d8e5dc; border-radius: 12px; background: #edf5ef; }
-      .trust-panel summary { cursor: pointer; font-size: .85rem; font-weight: 600; }
-      .trust-panel h3 { margin-bottom: 12px; }
-      .trust-panel p { margin: 0; color: var(--muted); font-size: .8rem; line-height: 1.5; }
-      .trust-steps { display: grid; gap: 12px; margin-top: 16px; }
-      .trust-step { display: grid; grid-template-columns: 24px 1fr; gap: 9px; align-items: start; }
-      .trust-step-number { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--accent); color: #fff; font-size: .74rem; font-weight: 800; }
-      .trust-step strong { display: block; font-size: .78rem; }
-      .trust-step > span:last-child span { display: block; margin-top: 2px; color: var(--muted); font-size: .72rem; line-height: 1.4; }
-
-      .flow-section { max-width: 1120px; margin: 0 auto 18px; }
-      .diagnostic-panel { margin-top: 18px; padding: 20px; }
-      .diagnostic-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; }
-      .diagnostic-head p { margin: 4px 0 0; color: var(--muted); font-size: .78rem; }
-      .diagnostic-grid { display: none; }
-      .diagnostic-card { min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 9px; background: #fbfcfa; }
-      .diagnostic-card span { display: block; color: var(--muted); font-size: .7rem; }
-      .diagnostic-card strong { display: block; margin-top: 5px; overflow-wrap: anywhere; font-size: .78rem; }
-      .diagnostic-steps { display: grid; gap: 0; margin: 0 0 14px; padding: 0; list-style: none; counter-reset: diagnostic-step; }
-      .diagnostic-step { position: relative; min-height: 48px; padding: 10px 12px 10px 60px; border: 0; border-radius: 0; background: transparent; counter-increment: diagnostic-step; }
-      .diagnostic-step::before { content: counter(diagnostic-step); position: absolute; z-index: 1; top: 8px; left: 0; display: grid; place-items: center; width: 32px; height: 32px; border: 2px solid #d5dfd8; border-radius: 50%; background: #fff; color: var(--muted); font-size: .78rem; font-weight: 800; }
-      .diagnostic-step:not(:last-child)::after { content: ""; position: absolute; top: 40px; bottom: -8px; left: 15px; width: 2px; background: #d5dfd8; }
-      .diagnostic-step.ok::before { content: "✓"; border-color: var(--green); background: var(--green); color: #fff; }
-      .diagnostic-step.check::before { border-color: var(--accent); background: var(--accent); color: #fff; }
-      .diagnostic-step.error::before { border-color: var(--danger); background: var(--danger); color: #fff; }
-      .diagnostic-step.ok::after { background: var(--green); }
-      .diagnostic-step > div { display: flex; justify-content: space-between; gap: 12px; }
-      .diagnostic-step > div span { color: var(--muted); font-size: .74rem; font-weight: 700; }
-      .diagnostic-step p, .diagnostic-step small { display: block; margin: 4px 0 0; color: var(--muted); font-size: .76rem; line-height: 1.4; }
-      .network-setup { display: grid; grid-template-columns: minmax(0, 736px) minmax(0, 360px); gap: 24px; max-width: 1120px; margin: 0 auto 24px; padding: 0; border: 0; background: transparent; box-shadow: none; }
-      .network-setup-card { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 24px; min-width: 0; padding: 24px; border: 1px solid #d5dfd8; border-radius: 12px; background: var(--panel); }
-      .network-setup-card h2 { grid-column: 1 / -1; }
-      .network-setup-card h2 { margin-bottom: 16px; }
-      .network-situation { display: flex; flex-direction: column; gap: 12px; align-items: flex-start; min-width: 0; padding: 24px; border-radius: 10px; background: #fcf0e7; }
-      .network-situation h3 { width: 100%; font-size: 1rem; line-height: 1.5; }
-      .network-situation p { margin: 0; color: #92411f; font-size: .88rem; line-height: 1.5; }
-      .network-situation-state { padding: 5px 10px; border-radius: 20px; background: #fcf0e7; color: #92411f; font-size: .75rem; font-weight: 800; }
-      .network-situation.ready { background: #e8f0e9; }
-      .network-situation.ready p, .network-situation.ready .network-situation-state { color: var(--green); }
-      .network-situation.ready .network-situation-state { background: #e8f0e9; }
-      .identity-form { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
-      .identity-form label, .interface-picker label { color: var(--ink); font-size: .76rem; font-weight: 700; }
-      .field-actions { display: flex; align-items: center; gap: 8px; width: 100%; }
-      .field-actions input { width: 172px; min-width: 0; }
-      .identity-form .muted { font-size: .74rem; }
-      .interface-picker { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin: 0; padding: 0; border: 0; background: transparent; }
-      .interface-picker select { min-width: 0; grid-column: 1; padding: 8px 10px; border: 1px solid var(--line); border-radius: 7px; background: #fff; color: var(--ink); }
-      .interface-picker .field-actions select { width: 251px; }
-      .interface-picker span { color: var(--muted); font-size: .74rem; }
-      .diagnostic-details { margin-top: 12px; }
-      .diagnostic-details summary { cursor: pointer; color: var(--blue); font-size: .82rem; font-weight: 700; }
-      .debug { max-height: 280px; margin: 10px 0 0; padding: 14px; overflow: auto; white-space: pre-wrap; border-radius: 9px; background: #172e30; color: #d9ebe0; font: .76rem/1.5 ui-monospace, Consolas, monospace; }
-
-      #requests-section, #streams-section { margin: 18px auto 0; max-width: 1120px; padding: 0; }
-      #requests-section h2, #streams-section h2 { margin-bottom: 4px; }
-      .session-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-      .role-badge.emitter { background: #e3eff8; color: #1f6388; }
-      .role-badge.receiver { background: #e5f4eb; color: #216c54; }
-      .share-source, .stream-state, .quality { margin: 6px 0; color: var(--muted); font-size: .8rem; }
-      .stream-state.error, .quality.warning { color: var(--danger); }
-      .cast-overview { margin: 0 0 16px; padding: 0; border: 0; background: transparent; box-shadow: none; }
-      .cast-overview h3 { margin-bottom: 7px; }
-      .cast-overview-heading { display: flex; justify-content: space-between; gap: 14px; align-items: start; }
-      .cast-overview-grid { display: grid; grid-template-columns: minmax(0, 792px) minmax(0, 368px); gap: 24px; margin-top: 24px; }
-      .cast-overview-grid > div { padding: 24px; border: 1px solid #d8e1db; border-radius: 12px; background: #fff; }
-      .cast-overview-grid video { width: 100%; max-height: 360px; object-fit: contain; background: #101418; border-radius: 10px; }
-      .cast-parameters { display: grid; align-content: start; gap: 18px; margin: 0; padding: 24px; border: 1px solid #d8e1db; border-radius: 12px; background: #fff; }
-      .cast-parameters div { display: flex; justify-content: space-between; gap: 12px; }
-      .cast-parameters dt { color: var(--muted); font-size: .78rem; }
-      .cast-parameters dd { margin: 0; font-weight: 800; font-size: .78rem; text-align: right; }
-      .cast-parameters div:last-child { margin-top: 4px; }
-      .cast-parameters button { width: 100%; }
-      .viewers-title { margin: 24px 0 16px !important; font-size: 1.35rem !important; }
-      .cast-count { color: var(--blue); font-size: .84rem; font-weight: 800; }
-      .viewer-list { margin: 8px 0 0; padding-left: 20px; color: var(--muted); font-size: .78rem; }
-      .topology { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
-      .topology-node { padding: 8px 10px; border: 1px solid #9fc7eb; border-radius: 8px; background: #fff; font-size: .78rem; }
-      .topology-node.emitter { border-color: #1f6388; font-weight: 800; }
-      .topology-arrow { color: var(--blue); font-weight: 900; }
-      video { display: block; width: min(100%, 820px); max-height: 520px; background: #101418; border-radius: 10px; }
-      .video-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
-      .stream.fullscreen-fallback { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 24px; margin: 0; overflow: auto; background: #101418; border: 0; border-radius: 0; }
-      .stream.fullscreen-fallback > div { width: min(1400px, 100%); }
-      .stream.fullscreen-fallback video { width: 100%; height: calc(100vh - 150px); max-height: none; object-fit: contain; }
-
-      .peer-group { margin-top: 18px; }
-      .peer-group-heading { display: flex; align-items: center; gap: 8px; margin: 0; padding: 12px 24px; background: #f6f7f3; font-size: .82rem; }
-      .peer-group-heading span { color: var(--muted); font-weight: 700; }
-      .discovery-panel { min-width: 0; }
-      .peer-empty { display: grid; justify-items: center; align-content: center; gap: 12px; min-height: 462px; padding: 48px; border: 1px solid var(--line); border-radius: 12px; background: #fff; text-align: center; }
-      .peer-empty.compact { min-height: 140px; padding: 32px 20px; border: 0; }
-      .peer-empty h3 { font-size: 1.5rem; }
-      .peer-empty p { max-width: 640px; margin: 0; color: var(--muted); line-height: 1.45; }
-      .peer-empty .empty-count { padding: 8px 14px; border-radius: 20px; background: #f6f7f3; color: var(--muted); font-size: .8rem; font-weight: 800; }
-      .discovery-toolbar { display: flex; gap: 16px; margin: 0 0 16px; }
-      .discovery-toolbar input { flex: 1; min-width: 0; }
-      .discovery-summary { display: flex; justify-content: space-between; gap: 16px; align-items: center; padding: 18px 24px; border: 1px solid var(--line); border-radius: 12px 12px 0 0; background: #fff; }
-      .discovery-summary p { margin: 0; max-width: 520px; color: var(--muted); font-size: .74rem; }
-      .sharing-page { max-width: 1184px; margin: 0 auto; padding-top: 52px; }
-      .sharing-page > .panel-heading { margin-bottom: 18px; }
-      .share-launch-card { display: grid; grid-template-columns: 72px minmax(0, 1fr) max-content; gap: 24px; align-items: center; min-height: 154px; margin-bottom: 32px; padding: 28px; border: 1px solid #d8e1db; border-radius: 12px; background: #fff; }
-      .share-launch-icon { display: grid; place-items: center; width: 72px; height: 72px; border-radius: 12px; background: #e8f0e9; color: var(--green); font-size: 2rem; }
-      .share-launch-card h3 { font-size: 1.35rem; }
-      .share-launch-card p { margin: 6px 0 0; color: var(--muted); font-size: .9rem; }
-      .share-launch-card button { background: var(--green); }
-      .share-launch-card button:hover { background: #185641; }
-      .available-casts-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
-      .available-casts-title { display: flex; align-items: center; gap: 12px; }
-      .available-casts-title h2 { font-size: 1.4rem; }
-      .available-cast { display: grid; grid-template-columns: 56px minmax(0, 1fr) max-content; gap: 20px; align-items: center; min-height: 128px; padding: 24px; border-top: 1px solid #d8e1db; }
-      .available-cast:first-child { border-top: 0; }
-      .available-casts-list { overflow: hidden; border: 1px solid #d8e1db; border-radius: 12px; background: #fff; }
-      .available-cast-icon { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 10px; background: #f6f7f3; color: var(--green); font-size: 1.35rem; }
-      .available-cast strong { font-size: 1.05rem; }
-      .help-card { max-width: 1120px; margin: 18px auto 0; padding: 20px; }
-      .help-card p { margin: 5px 0 12px; color: var(--muted); font-size: .78rem; }
-      .flow-hidden { display: none !important; }
-      .sharing-view .flow-progress { display: none; }
-      .sharing-view .hero { display: none; }
-      .sharing-view #available-casts-section { display: block !important; }
-      .stream-view #available-casts-section { display: none !important; }
-      .stream-view #streams-section { display: block !important; }
-      .refreshing { position: relative; }
-      .refreshing::before { content: ""; display: inline-block; width: .8em; height: .8em; margin-right: .5em; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; vertical-align: -.1em; animation: refresh-spin .7s linear infinite; }
-      @keyframes refresh-spin { to { transform: rotate(360deg); } }
-      .footer { display: flex; justify-content: space-between; gap: 12px; max-width: 1120px; margin: 28px auto 0; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: .72rem; }
-      .help-card { display: none; width: min(640px, calc(100vw - 32px)); margin: auto; padding: 24px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); box-shadow: 0 24px 80px rgba(23, 46, 48, .22); }
-      .help-card[open] { display: block; }
-      .help-card::backdrop { background: rgba(23, 46, 48, .28); }
-      .help-card-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-      .hidden { display: none !important; }
-      .error { color: var(--danger); }
-      .muted { color: var(--muted); }
-      button:focus-visible, a:focus-visible, summary:focus-visible { outline: 3px solid var(--blue); outline-offset: 3px; }
-      @media (max-width: 1200px) {
-        .tagline { display: none; }
-        .peer { grid-template-columns: 26px minmax(0, 1fr); }
-        .peer-diagnostics { grid-column: 2; grid-template-columns: minmax(0, 1fr); gap: 10px; }
-        .request, .stream { grid-template-columns: minmax(0, 1fr); }
-        .peer-actions { justify-content: flex-start; }
-        .connectivity-status { text-align: left; }
-      }
-      @media (max-width: 980px) {
-        .main-content { padding: 0 20px 32px; }
-        .flow-progress { margin: 0 -20px; padding: 14px 20px; }
-        .network-setup { grid-template-columns: 1fr; }
-      }
-      @media (max-width: 680px) {
-        .app-header { flex-wrap: wrap; padding: 14px 18px; }
-        .network-context { order: 3; flex-basis: 100%; margin-left: 0; max-width: 100%; font-size: .82rem; }
-        .network-context strong { font-size: .92rem; }
-        .tagline { flex-basis: 100%; order: 4; }
-        .identity-chip { display: none; }
-        .flow-progress { grid-template-columns: 1fr; gap: 4px; }
-        .flow-step { grid-template-columns: 28px minmax(0, 1fr); padding: 8px; }
-        .flow-step-number { width: 28px; height: 28px; }
-        .hero { grid-template-columns: 1fr; }
-        .hero-action { justify-self: start; }
-        .peer, .request, .stream { grid-template-columns: 1fr; }
-        .peer-device-icon { display: none; }
-        .peer-diagnostics { grid-column: auto; }
-        .peer-actions { justify-content: flex-start; }
-        .connectivity-status { text-align: left; }
-        .diagnostic-grid { grid-template-columns: 1fr; }
-        .network-setup { grid-template-columns: 1fr; }
-        .network-setup-card { grid-template-columns: 1fr; }
-        .network-setup-card h2 { grid-column: auto; }
-        .field-actions { flex-wrap: wrap; }
-        .identity-form .field-actions input, .interface-picker .field-actions select { width: 100%; flex: 1 1 100%; }
-        .sharing-page { padding-top: 24px; }
-        .share-launch-card { grid-template-columns: 56px minmax(0, 1fr); }
-        .share-launch-card button { grid-column: 2; justify-self: start; }
-        .discovery-toolbar, .discovery-summary { flex-direction: column; align-items: stretch; }
-        .cast-overview-grid { grid-template-columns: 1fr; }
-        .footer { flex-direction: column; }
-        .panel-heading, .diagnostic-head { flex-wrap: wrap; }
-        .network-banner { flex-wrap: wrap; }
-        input { min-width: 0; max-width: 100%; }
-        .sidebar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      }
-    </style>
+    <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
     <div class="app-shell">
       <header class="app-header">
-        <div class="brand"><p class="brand-name">écran-kongoss</p></div>
-        <p class="tagline">Le partage commence à côté.</p>
-        <div class="network-context" aria-label="Réseau utilisé"><span class="network-kind" id="network-link-type">via le réseau local</span><strong id="network-ssid">Réseau local</strong><span class="network-icon" id="network-interface-icon" aria-hidden="true">⌁</span></div>
+        <div class="brand"><a class="brand-name" href="#" data-flow-step-target="configuration" aria-label="Écran-Kongoss — configuration réseau">écran-kongoss</a></div>
+        <div class="network-context" aria-label="Réseau utilisé"><span class="network-kind" id="network-link-type">via le réseau local</span><strong id="network-ssid">Réseau local</strong><span class="network-icon" id="network-interface-icon" aria-hidden="true"><img src="/assets/wifi.svg" alt="" /></span></div>
         <span id="network-state" class="network-status" role="status">Recherche des participants…</span>
-        <div class="identity-chip"><span aria-hidden="true">▣</span><span><strong id="identity-name">Mon PC</strong><small>LAN · Agent actif</small></span></div>
+        <div class="identity-chip"><strong id="identity-name">Mon PC</strong> · Mon PC</div>
         <a class="help-link" href="#help-section">Aide</a>
       </header>
       <div class="workspace">
@@ -340,9 +22,9 @@
             <button class="flow-step" data-flow-step="discovery"><span class="flow-step-number">2</span><span><strong>Découverte réseau</strong><span>À venir</span></span></button>
             <button class="flow-step" data-flow-step="sharing"><span class="flow-step-number">3</span><span><strong>Partage du flux vidéo</strong><span>À venir</span></span></button>
           </nav>
+          <p id="status" class="status" role="status">Initialisation…</p>
           <section class="hero" id="identity-settings">
             <div><p class="eyebrow" id="flow-eyebrow">Étape 1 · Configuration réseau</p><h1 id="flow-title">Configurons votre réseau.</h1><p id="flow-description" class="hero-description">Identifiez votre PC, choisissez votre interface et vérifiez la connexion avant de continuer.</p></div>
-            <p id="status" class="status">Initialisation…</p>
             <p id="role" class="role role-none">Rôle actuel : AUCUN PARTAGE</p>
             <div class="utility-row cast-controls" id="share-controls"><button id="stop-cast" class="danger hidden">Arrêter ma diffusion</button><span id="cast-state" class="cast-state">Aucune diffusion locale active.</span></div>
           </section>
@@ -358,16 +40,17 @@
             <div class="diagnostic-head"><div><h2>Vérifications techniques</h2><p id="diagnostic-summary">Résumé local priorisé ; le premier point à vérifier est mis en évidence.</p></div><div class="utility-row"><button id="debug-toggle" class="secondary hidden">Afficher les détails réseau</button><button id="debug-refresh" class="secondary">Actualiser</button></div></div>
             <div class="diagnostic-grid"><div class="diagnostic-card"><span>Agent local</span><strong id="diagnostic-local">En attente…</strong></div><div class="diagnostic-card"><span>Interface annoncée</span><strong id="diagnostic-interface">En attente…</strong></div><div class="diagnostic-card"><span>Réseau / SSID</span><strong id="diagnostic-network">En attente…</strong></div><div class="diagnostic-card"><span>Découverte UDP</span><strong id="diagnostic-discovery">En attente…</strong></div><div class="diagnostic-card"><span>Participants connus</span><strong id="diagnostic-peers">En attente…</strong></div></div>
             <ol id="diagnostic-steps" class="diagnostic-steps" aria-live="polite"><li class="diagnostic-step pending"><div><strong>Diagnostic local</strong><span>En attente</span></div><p>Actualisez pour mesurer le réseau.</p></li></ol>
-            <details id="debug-details" class="diagnostic-details"><summary>Détails techniques</summary><pre id="debug-output" class="debug">Diagnostic en attente…</pre></details>
+            <details id="debug-details" class="diagnostic-details"><summary>Détails techniques <span>7 contrôles · Afficher ⌄</span></summary><pre id="debug-output" class="debug">Diagnostic en attente…</pre></details>
+            <div class="diagnostic-footer"><strong id="known-participants">Participants connus : aucun participant</strong><span class="refresh-status" aria-live="polite">Dernière actualisation : aucune</span></div>
           </section>
           <div class="content-grid flow-section flow-hidden" id="participants-section" data-flow-section="discovery">
-            <section class="discovery-panel" aria-label="Participants découverts sur le LAN"><div id="discovery-toolbar" class="discovery-toolbar"><input id="peer-search" type="search" placeholder="Rechercher un collègue…" aria-label="Rechercher un collègue" /><button id="refresh-network" class="secondary">Actualiser</button><span id="network-refresh-status" class="logs-status" aria-live="polite">Dernière actualisation : aucune.</span></div><div id="discovery-summary" class="discovery-summary"><strong id="discovery-count">0 participant sur le réseau</strong><p>Les adresses IP sont affichées uniquement pour aider au diagnostic local.</p></div><div id="peers"><div class="peer-empty"><span class="empty-count">0 participant sur le réseau</span><h3>Aucun participant trouvé</h3><p>Aucun autre PC n’a été trouvé sur le réseau local.<br />Pour permettre le partage entre PC, vérifiez votre configuration réseau<br />ainsi que celle des participants qui n’apparaissent pas encore.</p><button type="button" data-flow-step-target="configuration">Configurer le réseau</button></div></div></section>
+            <section class="discovery-panel" aria-label="Participants découverts sur le LAN"><div id="discovery-toolbar" class="discovery-toolbar"><input id="peer-search" type="search" placeholder="Rechercher un collègue…" aria-label="Rechercher un collègue" /><button id="refresh-network" class="outline">Actualiser</button></div><div id="discovery-summary" class="discovery-summary"><strong id="discovery-count">0 participant sur le réseau</strong><p>Les adresses IP sont affichées uniquement pour aider au diagnostic local.</p></div><div id="peers"><div class="peer-empty"><span class="empty-count">0 participant sur le réseau</span><h3>Aucun participant trouvé</h3><p>Aucun autre PC n’a été trouvé sur le réseau local.<br />Pour permettre le partage entre PC, vérifiez votre configuration réseau<br />ainsi que celle des participants qui n’apparaissent pas encore.</p><button type="button" data-flow-step-target="configuration">Configurer le réseau</button></div></div></section>
             <details id="trust-panel" class="trust-panel"><summary>Comment autoriser un partage ?</summary><div class="trust-steps"><div class="trust-step"><span class="trust-step-number">1</span><span><strong>Autoriser le PC</strong><span>Vérifiez l’identité du participant avant de l’autoriser.</span></span></div><div class="trust-step"><span class="trust-step-number">2</span><span><strong>Accepter la consultation</strong><span>L’émetteur accepte chaque demande de flux.</span></span></div></div></details>
           </div>
-          <section id="available-casts-section" class="sharing-page flow-section flow-hidden" data-flow-section="sharing"><div class="panel-heading"><div><h1>Partage vidéo</h1><p>Diffusez votre écran ou regardez un flux sur le réseau local.</p></div></div><div class="share-launch-card"><span class="share-launch-icon" aria-hidden="true">▣</span><div><h3>Votre écran, sur le réseau</h3><p>Choisissez un écran ou une fenêtre à diffuser.</p></div><button id="start-cast">Diffuser mon écran</button></div><div class="available-casts-head"><div class="available-casts-title"><h2>Diffusions disponibles</h2><span id="available-casts-count" class="state-chip ok">0</span></div><button id="refresh-network-sharing" class="secondary">Actualiser</button></div><div id="available-casts" class="available-casts-list"></div></section>
-          <dialog id="help-section" class="help-card"><div class="help-card-heading"><h2>Besoin d’aide ?</h2><button id="close-help" class="secondary" type="button">Fermer</button></div><p>Les logs sont supprimés après 24 h. Copiez-les ou téléchargez-les pour faciliter le diagnostic.</p><div class="logs"><button id="copy-logs" class="secondary">Copier les logs des dernières 24 h</button><button id="download-logs" class="secondary">Télécharger les logs</button><span id="logs-status" class="logs-status">Les logs restent sur ce PC et sont supprimés après 24 h.</span></div></dialog>
+          <section id="available-casts-section" class="sharing-page flow-section flow-hidden" data-flow-section="sharing"><div class="panel-heading"><div><h1>Partage vidéo</h1><p>Diffusez votre écran ou regardez un flux sur le réseau local.</p></div></div><div class="share-launch-card"><span class="share-launch-icon" aria-hidden="true"><img src="/assets/launch.svg" alt="" /></span><div><h3>Votre écran, sur le réseau</h3><p>Choisissez un écran ou une fenêtre à diffuser.</p></div><button id="start-cast">Diffuser mon écran</button></div><div class="available-casts-head"><div class="available-casts-title"><h2>Diffusions disponibles</h2><span id="available-casts-count" class="state-chip ok">0</span></div><button id="refresh-network-sharing" class="outline">Actualiser</button></div><div id="available-casts" class="available-casts-list"></div><p class="refresh-status" aria-live="polite"></p></section>
+          <section id="help-section" class="help-card flow-section" data-flow-section="configuration"><h2>Besoin d’aide ?</h2><p>Les logs sont supprimés après 24 h. Copiez-les ou téléchargez-les pour faciliter le diagnostic.</p><div class="logs"><button id="copy-logs" class="secondary">Copier les logs des dernières 24 h</button><button id="download-logs" class="secondary">Télécharger les logs</button><span id="logs-status" class="logs-status">Les logs restent sur ce PC et sont supprimés après 24 h.</span></div></section>
           <section id="requests-section" class="hidden"><h2>Demandes de consultation</h2><div id="requests"></div></section>
-          <section id="streams-section" class="hidden flow-section" data-flow-section="sharing"><div id="cast-overview" class="cast-overview hidden"><div class="cast-overview-heading"><div><h3>Vous diffusez sur le réseau</h3><div id="cast-overview-status" class="cast-count"></div><div id="cast-overview-source" class="share-source"></div></div><span class="state-chip ok">● En direct</span></div><div class="cast-overview-grid"><div><video id="cast-preview" autoplay muted playsinline></video></div><dl class="cast-parameters"><div><dt>Résolution</dt><dd id="cast-resolution">En attente</dd></div><div><dt>Format</dt><dd id="cast-format">—</dd></div><div><dt>Fréquence</dt><dd id="cast-framerate">En attente</dd></div><div><dt>Débit vidéo</dt><dd id="cast-bitrate">—</dd></div><div><dt>Audio</dt><dd>Sans audio</dd></div><div><button id="stop-cast-panel" class="danger">Arrêter la diffusion</button></div></dl></div><h2 class="viewers-title">PC connectés à votre flux <span id="cast-viewers-count" class="cast-count"></span></h2><ul id="cast-viewers" class="viewer-list"></ul><div id="cast-topology" class="topology" aria-label="Schéma du caster et des spectateurs"></div></div><div id="streams"></div></section>
+          <section id="streams-section" class="hidden flow-section" data-flow-section="sharing"><div id="cast-overview" class="cast-overview hidden"><div class="cast-overview-heading"><h1>Vous diffusez sur le réseau</h1><span class="state-chip ok">● En direct</span><p>Les autres PC du réseau local peuvent regarder votre diffusion.</p></div><div class="cast-overview-grid"><div class="cast-preview-card"><div id="cast-overview-source" class="share-source"></div><video id="cast-preview" autoplay muted playsinline></video><form id="cast-title-form" class="cast-title-form"><label for="cast-title">Titre de la diffusion</label><input id="cast-title" maxlength="140" /><button class="secondary" type="submit">Enregistrer</button></form><div id="cast-overview-status" class="cast-count" role="status"></div></div><dl class="cast-parameters"><h2>Paramètres vidéo</h2><div><dt>Résolution</dt><dd id="cast-resolution">En attente</dd></div><div><dt>Format</dt><dd id="cast-format">—</dd></div><div><dt>Fréquence</dt><dd id="cast-framerate">En attente</dd></div><div><dt>Débit vidéo</dt><dd id="cast-bitrate">—</dd></div><div><button id="stop-cast-panel" class="danger">Arrêter la diffusion</button></div></dl></div><h2 class="viewers-title">PC connectés à votre flux <span id="cast-viewers-count" class="cast-count"></span></h2><ul id="cast-viewers" class="viewer-list"></ul><div id="cast-topology" class="topology" aria-label="Schéma du caster et des spectateurs"></div></div><div id="streams"></div></section>
           <footer class="footer"><span>LAN prioritaire · Sans audio · Aucun contrôle à distance</span><span><span id="app-version">Version en attente</span> · Les journaux restent locaux et sont supprimés après 24 h.</span></footer>
         </main>
       </div>
