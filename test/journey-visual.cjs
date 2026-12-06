@@ -22,7 +22,7 @@ window.fixture=async(state)=>{
  if(state==='casting'){activeCast={stream,sourceDescription:'Fenêtre de présentation',viewers:new Map([['one',{peerId:peers[0].id}],['two',{peerId:peers[1].id}]])};renderCastOverview();return;}
  addStream(peers[2].id,'fixture-receiver',stream);
 };window.fixtureStop=()=>stopReceivedStream('fixture-receiver','test',false);
-window.fixtureNavigation=()=>{
+window.fixtureNavigation=async()=>{
  const check=(value,message)=>{if(!value)throw Error(message);};
  const visible=selector=>document.querySelector(selector).getClientRects().length>0;
  const cast=activeCast,video=document.querySelector('.stream-player video'),media=cast?.stream||video?.srcObject;
@@ -45,6 +45,17 @@ window.fixtureNavigation=()=>{
  check(activeCast===cast,'Navigation preserves active cast');
  if(video)check(video===document.querySelector('.stream-player video')&&video.srcObject===media,'Navigation preserves receiver');
  if(media)check(media.getVideoTracks().every(track=>track.readyState==='live'),'Navigation keeps media tracks live');
+ if(video){
+   const wrapper=video.closest('[data-stream]'),player=wrapper.querySelector('.stream-player'),button=wrapper.querySelector('[data-fullscreen]');
+   const native=player.requestFullscreen,exitNative=document.exitFullscreen;player.requestFullscreen=async()=>{Object.defineProperty(document,'fullscreenElement',{configurable:true,value:player});document.dispatchEvent(new Event('fullscreenchange'));};
+   const nativeExit=document.exitFullscreen;Object.defineProperty(document,'exitFullscreen',{configurable:true,value:async()=>{Object.defineProperty(document,'fullscreenElement',{configurable:true,value:null});document.dispatchEvent(new Event('fullscreenchange'));}});
+   await toggleFullscreen(video,wrapper);check(document.fullscreenElement===player&&button.getAttribute('aria-pressed')==='true','Native fullscreen enters on the complete player');
+   Object.defineProperty(document,'fullscreenElement',{configurable:true,value:null});document.dispatchEvent(new Event('fullscreenchange'));check(button.getAttribute('aria-pressed')==='false','Native fullscreen exit updates button');
+   const nativeWrapper=wrapper.requestFullscreen;player.requestFullscreen=async()=>{throw new Error('denied by fixture');};wrapper.requestFullscreen=async()=>{throw new Error('denied by fixture');};await toggleFullscreen(video,wrapper);
+   check(wrapper.classList.contains('fullscreen-fallback')&&button.getAttribute('aria-pressed')==='true','Denied native fullscreen enters fallback');
+   await toggleFullscreen(video,wrapper);check(!wrapper.classList.contains('fullscreen-fallback')&&button.getAttribute('aria-pressed')==='false','Fallback fullscreen exits from same button');
+   player.requestFullscreen=native;wrapper.requestFullscreen=nativeWrapper;Object.defineProperty(document,'exitFullscreen',{configurable:true,value:nativeExit||exitNative});check(video.srcObject===media&&media.getVideoTracks().every(track=>track.readyState==='live'),'Fullscreen changes preserve live media');
+ }
 };
 `;
 let announcedTitle;
@@ -62,6 +73,7 @@ const server=http.createServer((req,res)=>{
 app.whenReady().then(async()=>{
  const output=path.resolve(__dirname,`../work/ui-review-${version}`);fs.mkdirSync(output,{recursive:true});await new Promise(r=>server.listen(0,'127.0.0.1',r));
  const window=new BrowserWindow({show:false,webPreferences:{contextIsolation:true,nodeIntegration:false,sandbox:true}});
+ window.webContents.on('console-message',(_event,level,message)=>{if(level>=2)console.error('Renderer:',message);});
  try{await window.loadURL(`http://127.0.0.1:${server.address().port}/`);
  for(const width of process.env.EK_VISUAL_ACTIONS_ONLY?[]:[1440,1280,1024,900,680,390]){window.setContentSize(width,1000);
  for(const state of ['configuration','discovery-empty','discovery-peers','sharing','casting','receiver','help']){
@@ -76,7 +88,7 @@ app.whenReady().then(async()=>{
  const dimensions={'wifi.svg':28,'launch.svg':36,'cast.svg':28,'peer.svg':26,'viewer.svg':32,'broadcast-monitor.svg':18.7,'broadcast-waves.svg':8.2};
  for(const img of result.images){assert.ok(img.ok,img.src);assert.ok(Math.abs(img.width-dimensions[path.basename(img.src)])<.1,JSON.stringify(img));}
  if(state==='configuration')assert.equal(result.currentSteps,1);if(state==='casting'||state==='receiver')assert.equal(result.launchVisible,false);if(state==='receiver')assert.ok(result.videoWidth>width*.6,'Receiver video must not collapse');
- if(['sharing','casting','receiver'].includes(state))await window.webContents.executeJavaScript('fixtureNavigation()');
+ if(['sharing','casting','receiver'].includes(state)){const navigation=await window.webContents.executeJavaScript('fixtureNavigation().then(()=>"ok").catch(error=>"FAIL: "+error.stack)');assert.equal(navigation,'ok',navigation);}
  if(width===1440||width===390)fs.writeFileSync(path.join(output,`${state}-${width}.png`),(await window.webContents.capturePage()).toPNG());
  }console.log(`Seven states and navigation round trips OK at ${width}px`);}
  await window.webContents.executeJavaScript("fixture('receiver')");

@@ -56,14 +56,16 @@ La réouverture ne réutilise plus une BrowserWindow détruite : référence eff
 
 La version 0.5.3 conserve les trois étapes accessibles depuis le partage, la diffusion et la réception. La carte des journaux retrouve « Vous pouvez cliquer ici pour plus d’informations ». Ce lien et « Aide » ouvrent la même page dédiée provisoire ; sa maquette et son contenu restent à concevoir avec l’utilisateur. Le retour restaure l’écran précédent, le focus et la position de défilement ; naviguer ne détruit pas les flux en cours. Les étapes permettent aussi de quitter l’aide.
 
+La version 0.5.4 aligne les commandes de chaque participant découvert selon la maquette Figma, rend « En diffusion » visible près de l’action de lecture et distingue visuellement le dernier octet des adresses IPv4. Le lecteur distant demande le plein écran sur le lecteur complet, conserve les commandes et utilise le plein écran intégré si les API natives sont refusées. L’utilisateur a confirmé un partage vidéo réel entre deux PC Windows ; plein écran matériel, autres branches du parcours et scénarios réseau alternatifs restent à essayer.
+
 ## Vérifications et limites
 
 - `npm test` couvre syntaxe, smoke, protocole de diffusion, cycle agent, script installateur, profils/logs et assertions structurelles UI.
-- Pour 0.5.3, `npm run check`, `npm run ui-test` et `npm run visual-test` passent. Le test visuel exécute les fonctions d’affichage de production sur sept états et six largeurs (1440, 1280, 1024, 900, 680, 390), avec polices et SVG locaux ; captures dans work/ui-review-0.5.3/. Il vérifie les allers-retours entre les trois étapes et l’aide, la restauration du focus et du défilement, et la conservation des pistes vidéo simulées.
+- Pour 0.5.4, `npm test`, `npm run ui-test` et `npm run visual-test` passent. Le test visuel exécute les fonctions d’affichage de production sur sept états et six largeurs (1440, 1280, 1024, 900, 680, 390), avec polices et SVG locaux ; captures dans work/ui-review-0.5.4/. Il vérifie les allers-retours entre les étapes et l’aide, l’état plein écran natif/secours simulé et la conservation des pistes vidéo simulées.
 - `npm run desktop-lifecycle-test` vérifie les courses à la réouverture ; `electron test/desktop-smoke.cjs` démarre puis ferme le vrai main Electron avec un profil et des ports isolés.
 - `npm run package:windows` génère l’installeur NSIS local.
 - Les captures vérifient la disposition, pas les états d’une session réseau réelle.
-- Installation, réception vidéo, demandes, révocation, plein écran, SSID, changement d’interface et premier test automatique sur les deux installations 0.5.3 restent à vérifier avec l’utilisateur.
+- L’utilisateur confirme la réception d’un flux vidéo sur un test Windows–Windows réel. Installation 0.5.4, plein écran cliqué dans la fenêtre Windows, demandes/refus, révocation, SSID, changement d’interface et premiers tests automatiques restent à valider avec l’utilisateur.
 - Le paquet n’est pas signé. La mesure mémoire, les tests Linux, le fonctionnement hors Internet reproductible et le durcissement sécurité restent dans la feuille de route.
 
 ## Règles de travail

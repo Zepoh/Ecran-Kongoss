@@ -348,7 +348,8 @@ function setFullscreenButtonState(wrapper) {
 async function toggleFullscreen(video, wrapper) {
   logActivity("fullscreen-requested", fullscreenDetails(wrapper));
   try {
-    const nativeActive = document.fullscreenElement === video || document.fullscreenElement === wrapper;
+    const player = wrapper.querySelector(".stream-player");
+    const nativeActive = document.fullscreenElement === video || document.fullscreenElement === wrapper || document.fullscreenElement === player;
     const fallbackActive = wrapper.classList.contains("fullscreen-fallback");
     if (nativeActive || fallbackActive) {
       if (document.fullscreenElement && document.exitFullscreen) await document.exitFullscreen();
@@ -358,25 +359,36 @@ async function toggleFullscreen(video, wrapper) {
       logActivity("fullscreen-exited-fallback", fullscreenDetails(wrapper));
       return;
     }
-    const requestFullscreen = video.requestFullscreen || video.webkitRequestFullscreen || video.mozRequestFullScreen;
+    const requestFullscreen = player.requestFullscreen || player.webkitRequestFullscreen || player.mozRequestFullScreen;
     if (!requestFullscreen) throw new Error("API native indisponible");
-    await requestFullscreen.call(video);
+    await requestFullscreen.call(player);
     wrapper.dataset.fullscreenNative = "true";
     setFullscreenButtonState(wrapper);
     logActivity("fullscreen-entered-native", fullscreenDetails(wrapper));
   } catch (error) {
     logActivity("fullscreen-native-failed", { ...fullscreenDetails(wrapper), message: error.message || "API native indisponible" });
+    try {
+      if (wrapper.requestFullscreen) {
+        await wrapper.requestFullscreen();
+        wrapper.dataset.fullscreenNative = "true";
+        setFullscreenButtonState(wrapper);
+        logActivity("fullscreen-entered-native", { ...fullscreenDetails(wrapper), target: "stream-wrapper" });
+        return;
+      }
+    } catch (fallbackError) {
+      logActivity("fullscreen-wrapper-failed", { ...fullscreenDetails(wrapper), message: fallbackError.message || "API indisponible" });
+    }
     wrapper.classList.add("fullscreen-fallback");
     wrapper.dataset.fullscreenNative = "false";
     setFullscreenButtonState(wrapper);
     logActivity("fullscreen-entered-fallback", fullscreenDetails(wrapper));
-    setStatus("Mode plein écran intégré activé : l’API native est indisponible dans cette fenêtre.");
+    setStatus("Le plein écran natif est indisponible ; affichage agrandi dans la fenêtre.");
   }
 }
 
 document.addEventListener("fullscreenchange", () => {
   for (const wrapper of document.querySelectorAll("[data-stream]")) {
-    if (document.fullscreenElement !== wrapper.querySelector("video")) {
+    if (document.fullscreenElement !== wrapper && document.fullscreenElement !== wrapper.querySelector(".stream-player") && document.fullscreenElement !== wrapper.querySelector("video")) {
       if (wrapper.dataset.fullscreenNative === "true") logActivity("fullscreen-exited-native", fullscreenDetails(wrapper));
       wrapper.dataset.fullscreenNative = "false";
     }
@@ -1058,9 +1070,11 @@ function renderPeerList(remotePeers) {
       : `<button class="secondary" data-peer-trust="authorize">Autoriser ce PC</button>`;
     const trustStatus = peer.trusted ? "Pair autorisé" : "Non autorisé";
     const fingerprint = peer.fingerprint ? `<span class="peer-fingerprint">Empreinte : ${escapeHtml(peer.fingerprint)}</span>` : "";
-    const castStatus = peer.casting ? `<span class="share-active">Diffusion disponible${peer.castSource ? ` · ${escapeHtml(peer.castSource)}` : ""}</span>` : "";
+    const castStatus = peer.casting ? `<span class="share-active" role="status"><span class="share-dot"></span>En diffusion${peer.castSource ? ` · ${escapeHtml(peer.castSource)}` : ""}</span>` : "";
     const icon = peer.casting ? '<img class="broadcast-monitor" src="/assets/broadcast-monitor.svg" alt="" /><img class="broadcast-waves" src="/assets/broadcast-waves.svg" alt="" />' : '<img src="/assets/peer.svg" alt="" />';
-    row.innerHTML = `<span class="peer-device-icon" aria-hidden="true">${icon}</span><span class="peer-identity" data-peer-name="${escapeHtml(peer.id)}"><strong>${escapeHtml(peer.name)}</strong><span class="peer-profile">PC participant</span></span><span class="peer-diagnostics"><span class="peer-measurement">${peerMeasurement(peer)}<button class="outline" data-connectivity-test aria-label="Tester la connectivité avec ${escapeHtml(peer.name)}">Tester la connectivité</button></span><span class="peer-ip">${escapeHtml(peer.host)}<small>IP locale · ${peer.port}</small></span>${peer.casting ? `<span class="peer-actions">${castStatus}${peerAction}</span>` : ""}</span><details class="peer-permissions"><summary>${trustStatus} · Gérer l’accès</summary><div class="peer-actions">${fingerprint}${trustAction}</div></details>`;
+    const ipParts = String(peer.host).split(".");
+    const ipMarkup = ipParts.length === 4 ? `${ipParts.slice(0,3).map(escapeHtml).join(".")}<strong>.${escapeHtml(ipParts[3])}</strong>` : `<strong>${escapeHtml(peer.host)}</strong>`;
+    row.innerHTML = `<span class="peer-device-icon" aria-hidden="true">${icon}</span><span class="peer-identity" data-peer-name="${escapeHtml(peer.id)}"><strong>${escapeHtml(peer.name)}</strong><span class="peer-profile">PC participant</span></span><span class="peer-diagnostics"><span class="peer-measurement">${peerMeasurement(peer)}<button class="outline" data-connectivity-test aria-label="Tester la connectivité avec ${escapeHtml(peer.name)}">Tester la connectivité</button></span><span class="peer-ip"><span class="peer-ip-address">${ipMarkup}</span><small>IP locale · ${peer.port}</small></span></span><span class="peer-actions peer-row-actions">${peer.casting ? `${castStatus}${peerAction}` : ""}</span><details class="peer-permissions"><summary>${trustStatus} · Gérer l’accès</summary><div class="peer-actions">${fingerprint}${trustAction}</div></details>`;
     const requestButton = row.querySelector("[data-request-stream]");
     if (requestButton) requestButton.onclick = () => requestStream(peer.id);
     const trustButton = row.querySelector("[data-peer-trust]");
