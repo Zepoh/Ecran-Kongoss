@@ -4,8 +4,8 @@
 
 - Dépôt : https://github.com/Zepoh/Ecran-Kongoss
 - Dossier : `D:\Projets\ecran-kongoss-developpement`.
-- Version de cette livraison : **0.5.2**.
-- Installeur local : `dist\Écran-Kongoss Setup 0.5.2.exe` (les artefacts dist sont ignorés par Git ; un git pull ne les télécharge pas).
+- Version de cette livraison : **0.5.3**.
+- Installeur local : `dist\Écran-Kongoss Setup 0.5.3.exe` (les artefacts dist sont ignorés par Git ; un git pull ne les télécharge pas).
 - Branche d’intégration courante de cette tranche : `codex/fix-ssid-retrieval`.
 - Branche précédente : `codex/manual-network-interface-selection`.
 - Préserver le dossier non suivi `test utilisateur/` : il appartient à l’utilisateur.
@@ -54,14 +54,16 @@ La version 0.5.2 reprend les six écrans depuis leurs contextes Figma détaillé
 
 La réouverture ne réutilise plus une BrowserWindow détruite : référence effacée à la fermeture, création concurrente mutualisée, callbacks protégés et arrêt borné à trois secondes. Une réouverture demandée pendant l’arrêt provoque une relance après celui-ci. Voir docs/ui-review-0.5.2.md pour les preuves et limites.
 
+La version 0.5.3 conserve les trois étapes accessibles depuis le partage, la diffusion et la réception. La carte des journaux retrouve « Vous pouvez cliquer ici pour plus d’informations ». Ce lien et « Aide » ouvrent la même page dédiée provisoire ; sa maquette et son contenu restent à concevoir avec l’utilisateur. Le retour restaure l’écran précédent, le focus et la position de défilement ; naviguer ne détruit pas les flux en cours. Les étapes permettent aussi de quitter l’aide.
+
 ## Vérifications et limites
 
 - `npm test` couvre syntaxe, smoke, protocole de diffusion, cycle agent, script installateur, profils/logs et assertions structurelles UI.
-- `npm run visual-test` exécute les fonctions d’affichage de production sur six états et six largeurs (1440, 1280, 1024, 900, 680, 390), avec polices et SVG locaux ; captures dans work/ui-review-0.5.2/.
+- Pour 0.5.3, `npm run check`, `npm run ui-test` et `npm run visual-test` passent. Le test visuel exécute les fonctions d’affichage de production sur sept états et six largeurs (1440, 1280, 1024, 900, 680, 390), avec polices et SVG locaux ; captures dans work/ui-review-0.5.3/. Il vérifie les allers-retours entre les trois étapes et l’aide, la restauration du focus et du défilement, et la conservation des pistes vidéo simulées.
 - `npm run desktop-lifecycle-test` vérifie les courses à la réouverture ; `electron test/desktop-smoke.cjs` démarre puis ferme le vrai main Electron avec un profil et des ports isolés.
 - `npm run package:windows` génère l’installeur NSIS local.
 - Les captures vérifient la disposition, pas les états d’une session réseau réelle.
-- Installation, réception vidéo, demandes, révocation, plein écran, SSID, changement d’interface et premier test automatique sur les deux installations 0.5.2 restent à vérifier avec l’utilisateur.
+- Installation, réception vidéo, demandes, révocation, plein écran, SSID, changement d’interface et premier test automatique sur les deux installations 0.5.3 restent à vérifier avec l’utilisateur.
 - Le paquet n’est pas signé. La mesure mémoire, les tests Linux, le fonctionnement hors Internet reproductible et le durcissement sécurité restent dans la feuille de route.
 
 ## Règles de travail
@@ -72,4 +74,4 @@ Ne pas oublier **MW — multibureau Windows** dans l’expérience cible et les 
 
 ## Prochaine action
 
-Faire valider d’abord le rendu et la fermeture/réouverture de 0.5.2 sur le PC A, puis effectuer les essais Windows–Windows, notamment avec Ethernet actif mais sans route par défaut et Wi‑Fi actif. En cas d’échec, collecter version et logs récents des deux PC, vérifier leur identité et leur adresse actuelles avant de modifier la signalisation.
+Faire valider d’abord les retours depuis l’étape 3 et les deux accès à l’aide de 0.5.3 sur le PC A, ainsi que le rendu et la fermeture/réouverture, puis effectuer les essais Windows–Windows, notamment avec Ethernet actif mais sans route par défaut et Wi‑Fi actif. En cas d’échec, collecter version et logs récents des deux PC, vérifier leur identité et leur adresse actuelles avant de modifier la signalisation. La future maquette de la page d’aide reste attendue.

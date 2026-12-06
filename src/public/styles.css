@@ -32,6 +32,11 @@ strong { font-weight:600; }
 .network-icon img { display:block; }
 .identity-chip { padding:8px 12px; background:#f6f7f3; border-radius:8px; font-size:12px; white-space:nowrap; }
 .help-link { font-weight:600; color:var(--muted); }
+.help-inline-link { color:#165fe6; text-decoration:underline; text-underline-offset:3px; }
+.help-page { width:calc(100% - 48px); max-width:1120px; margin:32px auto; }
+.help-placeholder { margin-top:24px; padding:24px; background:white; border:1px solid var(--line); border-radius:12px; }
+.help-placeholder p { margin:8px 0 24px; color:var(--muted); }
+.help-view .flow-section,.help-view .hero,.help-view #requests-section { display:none !important; }
 .network-status { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
 .main-content { display:flex; flex-direction:column; min-height:calc(100vh - 80px); }
 .flow-progress { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px; background:white; padding:24px max(24px,calc((100% - 1120px)/2)); min-height:104px; }
@@ -140,7 +145,7 @@ strong { font-weight:600; }
 .trust-step { display:flex; gap:12px; align-items:center; }
 .trust-step-number { display:grid; place-items:center; width:24px; height:24px; background:var(--green); color:white; border-radius:50%; }
 .trust-step strong,.trust-step > span > span { display:block; }
-.sharing-view .flow-progress,.sharing-view .hero { display:none; }
+.sharing-view .hero { display:none; }
 .sharing-page { max-width:1184px; padding-top:52px; }
 .sharing-page h1 { font-size:36px; }
 .panel-heading { margin-bottom:32px; }
