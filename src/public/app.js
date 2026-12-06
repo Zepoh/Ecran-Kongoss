@@ -23,9 +23,8 @@ const castStateEl = document.querySelector("#cast-state");
 const roleEl = document.querySelector("#role");
 const copyLogsEl = document.querySelector("#copy-logs");
 const logsStatusEl = document.querySelector("#logs-status");
-const helpLinkEl = document.querySelector(".help-link");
-const helpSectionEl = document.querySelector("#help-section");
-const closeHelpEl = document.querySelector("#close-help");
+const helpPageEl = document.querySelector("#aide");
+const helpBackEl = document.querySelector("#help-back");
 const refreshNetworkEl = document.querySelector("#refresh-network");
 const refreshNetworkSharingEl = document.querySelector("#refresh-network-sharing");
 const networkRefreshStatusEl = document.querySelector("#network-refresh-status");
@@ -83,6 +82,9 @@ let diagnosticSignature = "";
 let refreshInFlight = false;
 let currentFlowView = "configuration";
 let flowViewTouched = false;
+let helpViewOpen = false;
+let helpReturnFocus = null;
+let helpReturnScroll = 0;
 let lastDiagnosticReport = null;
 const automaticConnectivityTested = new Set();
 
@@ -163,7 +165,11 @@ function renderNetworkContext(report) {
 function setFlowView(view, fromUser = false) {
   const nextView = ["configuration", "discovery", "sharing"].includes(view) ? view : "configuration";
   currentFlowView = nextView;
-  if (fromUser) flowViewTouched = true;
+  if (fromUser) {
+    flowViewTouched = true;
+    closeHelpPage(false);
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }
   document.body.classList.toggle("sharing-view", nextView === "sharing");
   document.body.classList.toggle("casting-view", nextView === "sharing" && Boolean(activeCast));
   document.body.classList.toggle("stream-view", nextView === "sharing" && streamsEl.children.length > 0 && !activeCast);
@@ -1144,12 +1150,35 @@ document.querySelector("#cast-title-form").addEventListener("submit", async (eve
   finally { button.disabled = false; }
 });
 
-helpLinkEl?.addEventListener("click", (event) => {
+function openHelpPage(trigger) {
+  if (helpViewOpen) return;
+  helpReturnFocus = trigger;
+  helpReturnScroll = window.scrollY;
+  helpViewOpen = true;
+  flowViewTouched = true;
+  helpBackEl.textContent = `Revenir à ${ { configuration: "la configuration réseau", discovery: "la découverte réseau", sharing: "l’écran de partage" }[currentFlowView] }`;
+  document.body.classList.add("help-view");
+  helpPageEl.classList.remove("hidden");
+  document.querySelector("#help-title").focus({ preventScroll: true });
+  window.scrollTo({ top: 0, behavior: "instant" });
+}
+
+function closeHelpPage(restorePosition = true) {
+  if (!helpViewOpen) return;
+  helpViewOpen = false;
+  document.body.classList.remove("help-view");
+  helpPageEl.classList.add("hidden");
+  if (restorePosition) {
+    helpReturnFocus?.focus({ preventScroll: true });
+    window.scrollTo({ top: helpReturnScroll, behavior: "instant" });
+  }
+}
+
+document.querySelectorAll("[data-open-help]").forEach((link) => link.addEventListener("click", (event) => {
   event.preventDefault();
-  setFlowView("configuration", true);
-  helpSectionEl?.scrollIntoView({ behavior: "smooth" });
-});
-closeHelpEl?.addEventListener("click", () => helpSectionEl?.close?.());
+  openHelpPage(link);
+}));
+helpBackEl.addEventListener("click", () => closeHelpPage());
 
 async function copyLogs() {
   try {

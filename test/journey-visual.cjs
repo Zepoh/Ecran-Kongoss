@@ -12,6 +12,7 @@ window.fixture=async(state)=>{
  identity=${JSON.stringify({...report.local,version,id:'fixture-self'})};nameEl.value=identity.name;identityNameEl.textContent=identity.name;appVersionEl.textContent='v'+identity.version;
  activeCast=null;streamsEl.innerHTML='';peerRecords.clear();renderDiagnosticSummary(${JSON.stringify(report)});renderCastOverview();renderPeerList([]);renderAvailableCasts([]);
  if(state==='configuration'){setFlowView('configuration',true);return;}
+ if(state==='help'){setFlowView('configuration',true);document.querySelector('.help-inline-link').click();return;}
  if(state==='discovery-empty'){setFlowView('discovery',true);return;}
  const peers=${JSON.stringify(peers)};
  peers.forEach((p,i)=>{peerRecords.set(p.id,p);peerNames.set(p.id,p.name);connectivityResults.set(p.id,{ok:true,latencyMs:18+i*3,source:'automatic'});});renderPeerList(peers);renderAvailableCasts(peers);
@@ -21,6 +22,30 @@ window.fixture=async(state)=>{
  if(state==='casting'){activeCast={stream,sourceDescription:'Fenêtre de présentation',viewers:new Map([['one',{peerId:peers[0].id}],['two',{peerId:peers[1].id}]])};renderCastOverview();return;}
  addStream(peers[2].id,'fixture-receiver',stream);
 };window.fixtureStop=()=>stopReceivedStream('fixture-receiver','test',false);
+window.fixtureNavigation=()=>{
+ const check=(value,message)=>{if(!value)throw Error(message);};
+ const visible=selector=>document.querySelector(selector).getClientRects().length>0;
+ const cast=activeCast,video=document.querySelector('.stream-player video'),media=cast?.stream||video?.srcObject;
+ check(visible('[data-flow-step="configuration"]')&&visible('[data-flow-step="discovery"]'),'Earlier steps visible from sharing');
+ for(const [step,section] of [['configuration','#network-setup-card'],['discovery','#participants-section'],['sharing',cast||video?'#streams-section':'#available-casts-section']]){
+   document.querySelector('[data-flow-step="'+step+'"]').click();check(visible(section),'Step click opens '+step);
+ }
+ document.querySelector('.help-link').click();
+ check(visible('#aide')&&!visible('#available-casts-section')&&!visible('#streams-section'),'Header help opens dedicated page');
+ renderCastOverview();check(visible('#aide'),'Background rendering keeps help open');
+ document.querySelector('.help-link').click();document.querySelector('#help-back').click();
+ check(!visible('#aide')&&document.body.classList.contains('sharing-view'),'Help returns to sharing');
+ check(document.activeElement===document.querySelector('.help-link'),'Return restores keyboard focus');
+ document.querySelector('[data-flow-step="configuration"]').click();
+ document.querySelector('.help-inline-link').scrollIntoView();const scroll=window.scrollY;
+ document.querySelector('.help-inline-link').click();check(visible('#aide'),'Inline link opens same help page');
+ document.querySelector('#help-back').click();check(visible('#network-setup-card')&&Math.abs(scroll-window.scrollY)<2,'Return restores configuration position');
+ document.querySelector('.help-inline-link').click();document.querySelector('[data-flow-step="discovery"]').click();check(!visible('#aide')&&visible('#participants-section'),'Steps also leave help');
+ document.querySelector('[data-flow-step="sharing"]').click();
+ check(activeCast===cast,'Navigation preserves active cast');
+ if(video)check(video===document.querySelector('.stream-player video')&&video.srcObject===media,'Navigation preserves receiver');
+ if(media)check(media.getVideoTracks().every(track=>track.readyState==='live'),'Navigation keeps media tracks live');
+};
 `;
 let announcedTitle;
 const server=http.createServer((req,res)=>{
@@ -35,13 +60,13 @@ const server=http.createServer((req,res)=>{
  }catch{res.writeHead(404);res.end();}
 });
 app.whenReady().then(async()=>{
- const output=path.resolve(__dirname,'../work/ui-review-0.5.2');fs.mkdirSync(output,{recursive:true});await new Promise(r=>server.listen(0,'127.0.0.1',r));
+ const output=path.resolve(__dirname,`../work/ui-review-${version}`);fs.mkdirSync(output,{recursive:true});await new Promise(r=>server.listen(0,'127.0.0.1',r));
  const window=new BrowserWindow({show:false,webPreferences:{contextIsolation:true,nodeIntegration:false,sandbox:true}});
  try{await window.loadURL(`http://127.0.0.1:${server.address().port}/`);
  for(const width of process.env.EK_VISUAL_ACTIONS_ONLY?[]:[1440,1280,1024,900,680,390]){window.setContentSize(width,1000);
- for(const state of ['configuration','discovery-empty','discovery-peers','sharing','casting','receiver']){
+ for(const state of ['configuration','discovery-empty','discovery-peers','sharing','casting','receiver','help']){
  window.setContentSize(width,width===1440?(state==='configuration'?1580:1115):1000);
- await window.webContents.executeJavaScript(`fixture('${state}').then(()=>document.fonts.ready).then(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))))`);
+ await window.webContents.executeJavaScript(`fixture('${state}').then(()=>document.fonts.ready).then(()=>Promise.all([...document.images].map(img=>img.decode()))).then(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))))`);
  const result=await window.webContents.executeJavaScript(`(()=>{const visible=el=>el.getClientRects().length>0;return {
  overflow:document.documentElement.scrollWidth>innerWidth,outside:[...document.querySelectorAll('button,input,select')].filter(visible).filter(el=>{const r=el.getBoundingClientRect();return r.left<0||r.right>innerWidth+1}).map(el=>el.outerHTML),
  fonts:document.fonts.check('700 32px Manrope')&&document.fonts.check('14px Inter'),numberDisplay:getComputedStyle(document.querySelector('.flow-step-number')).display,
@@ -51,8 +76,9 @@ app.whenReady().then(async()=>{
  const dimensions={'wifi.svg':28,'launch.svg':36,'cast.svg':28,'peer.svg':26,'viewer.svg':32,'broadcast-monitor.svg':18.7,'broadcast-waves.svg':8.2};
  for(const img of result.images){assert.ok(img.ok,img.src);assert.ok(Math.abs(img.width-dimensions[path.basename(img.src)])<.1,JSON.stringify(img));}
  if(state==='configuration')assert.equal(result.currentSteps,1);if(state==='casting'||state==='receiver')assert.equal(result.launchVisible,false);if(state==='receiver')assert.ok(result.videoWidth>width*.6,'Receiver video must not collapse');
+ if(['sharing','casting','receiver'].includes(state))await window.webContents.executeJavaScript('fixtureNavigation()');
  if(width===1440||width===390)fs.writeFileSync(path.join(output,`${state}-${width}.png`),(await window.webContents.capturePage()).toPNG());
- }console.log(`Six journey states OK at ${width}px`);}
+ }console.log(`Seven states and navigation round trips OK at ${width}px`);}
  await window.webContents.executeJavaScript("fixture('receiver')");
  await window.webContents.executeJavaScript('fixtureStop()');assert.equal(await window.webContents.executeJavaScript("document.body.classList.contains('stream-view')"),false,'Stopping receiver returns to broadcasts');
  await window.webContents.executeJavaScript("fixture('casting')");
