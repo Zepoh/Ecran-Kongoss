@@ -57,7 +57,7 @@ Cette phase doit être terminée avant l’alpha distribuable, car elle conditio
 - empêcher les downgrades vers un protocole vulnérable ;
 - tester les combinaisons ancienne/nouvelle version avec des pairs simulés puis deux PC réels.
 
-L’ordre est volontaire : la compatibilité du protocole doit être stabilisée avant de distribuer une nouvelle version depuis le LAN.
+État : la version 0.6.0 annonce et expose ces métadonnées, classe les pairs et refuse les signaux vers un protocole incompatible. La matrice simulée est couverte par `npm run compatibility-test`. La validation avec deux installations Windows et la matrice inter-versions réelle restent à exécuter. L’ordre est volontaire : la compatibilité du protocole doit être stabilisée avant de distribuer une nouvelle version depuis le LAN.
 
 ## Phase 4 — Expérience métier
 

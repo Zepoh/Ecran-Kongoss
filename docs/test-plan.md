@@ -2,7 +2,7 @@
 
 ## Compatibilité inter-versions — prochaine tranche
 
-Avant l’alpha, ajouter des scénarios avec deux agents simulant des versions différentes :
+La version 0.6.0 ajoute des scénarios avec deux agents simulant des versions différentes :
 
 - annonce de la version applicative, du protocole et des capacités ;
 - négociation de la plus haute version commune sûre ;
