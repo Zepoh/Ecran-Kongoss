@@ -12,6 +12,15 @@ L’icône Windows privilégie maintenant une silhouette de moniteur et un « K 
 
 Le prototype ne couvre pas encore l’AD Mode, le Relay Mode, le multibureau Windows, la mesure de débit, le Network Advisor, l’authentification ou l’UX/UI finale.
 
+## En bref
+
+Écran-Kongoss permet à des collègues présents sur le même réseau local de partager volontairement un écran ou une fenêtre et de regarder le flux vidéo sans serveur Internet ni audio.
+
+- **Pour qui ?** Équipes travaillant sur un même LAN et ayant besoin d’un partage vidéo direct entre PC.
+- **Comment l’utiliser ?** Télécharger l’installeur Windows depuis la page [GitHub Releases](https://github.com/Zepoh/Ecran-Kongoss/releases), l’installer sur les deux PC, puis autoriser explicitement le pair découvert.
+- **État réel :** le partage Windows–Windows a déjà fonctionné sur les réseaux essayés ; la compatibilité inter-versions v1 est testée par agents simulés, mais doit encore être confirmée sur deux installations physiques.
+- **Si aucune release n’est disponible :** le projet reste en phase de préparation de distribution ; la compilation n’est pas nécessaire pour les utilisateurs dès qu’un installeur de release est publié.
+
 ## Pré-requis
 
 - Node.js 20 ou plus récent ;
