@@ -8,6 +8,8 @@ Premier incrément fonctionnel et volontairement réduit :
 - signalisation locale sans serveur Internet ;
 - interface minimale pour vérifier le parcours fonctionnel.
 
+L’icône Windows privilégie maintenant une silhouette de moniteur et un « K » contrasté, conçus pour rester reconnaissables sur la barre des tâches et dans les listes d’applications aux tailles de 16 à 32 px. Le fichier SVG est conservé comme source vectorielle ; le PNG haute résolution sert à l’empaquetage Windows.
+
 Le prototype ne couvre pas encore l’AD Mode, le Relay Mode, le multibureau Windows, la mesure de débit, le Network Advisor, l’authentification ou l’UX/UI finale.
 
 ## Pré-requis

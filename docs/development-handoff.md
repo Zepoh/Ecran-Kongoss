@@ -4,9 +4,9 @@
 
 - Dépôt : https://github.com/Zepoh/Ecran-Kongoss
 - Dossier : `D:\Projets\ecran-kongoss-developpement`.
-- Version de cette livraison : **0.5.6**.
-- Installeur local : `dist\Écran-Kongoss Setup 0.5.6.exe` (les artefacts dist sont ignorés par Git ; un git pull ne les télécharge pas).
-- Branche de travail de cette tranche : `codex/live-diagnostic-state-refresh` ; branche d’intégration : `codex/fix-ssid-retrieval`.
+- Version de cette livraison : **0.5.7**.
+- Installeur local : `dist\Écran-Kongoss Setup 0.5.7.exe` (les artefacts dist sont ignorés par Git ; un git pull ne les télécharge pas).
+- Branche de travail de cette tranche : `codex/compact-app-icon` ; branche d’intégration : `codex/fix-ssid-retrieval`.
 - Branche précédente : `codex/manual-network-interface-selection`.
 - Préserver le dossier non suivi `test utilisateur/` : il appartient à l’utilisateur.
 
@@ -62,6 +62,8 @@ La version 0.5.5 ajoute un pont IPC sécurisé vers la fenêtre Electron pour le
 
 Le 7 décembre, l’utilisateur a confirmé qu’un partage vidéo fonctionne maintenant sur le réseau courant, avec une image reçue et un spectateur connecté. La version 0.5.6 rend les contrôles TCP et WebRTC dynamiques : ils utilisent les tests ciblés, les signaux réellement livrés, les états ICE/connexion, l’arrivée de la piste et la confirmation de la première image. Les états se rafraîchissent après changement d’interface, découverte, autorisation/révocation, test TCP, demande/acceptation/refus, démarrage/arrêt, échec et première image. ICE établi sans image est affiché « À vérifier » ; après un arrêt normal, WebRTC revient à « En attente ». La lecture du profil réseau Windows convertit également explicitement ses valeurs enum en texte pour éviter les champs `null` du journal.
 
+La version 0.5.7 remplace l’icône détaillée par un pictogramme à fort contraste : moniteur blanc, « K » turquoise et fond bleu arrondi. La source est `src/public/assets/ecran-kongoss-logo.svg`; le PNG 1024×1024 est utilisé comme icône Windows par electron-builder. Le pictogramme a été inspecté à 16, 24 et 32 px sur fond sombre.
+
 La règle d’installation existante couvre TCP 47890 et UDP 47891 sur le profil privé. Elle n’ouvre pas de plage UDP média WebRTC. C’est une piste à examiner si les nouveaux journaux montrent un échec ICE ; aucun changement de pare-feu n’a été fait dans 0.5.5.
 
 ## Vérifications et limites
@@ -70,10 +72,11 @@ La règle d’installation existante couvre TCP 47890 et UDP 47891 sur le profil
 - Pour 0.5.4, `npm test`, `npm run ui-test` et `npm run visual-test` passent. Le test visuel exécute les fonctions d’affichage de production sur sept états et six largeurs (1440, 1280, 1024, 900, 680, 390), avec polices et SVG locaux ; captures dans work/ui-review-0.5.4/. Il vérifie les allers-retours entre les étapes et l’aide, l’état plein écran natif/secours simulé et la conservation des pistes vidéo simulées.
 - La livraison 0.5.5 a été préparée à partir des journaux PC B ; aucune exécution de tests dans le dépôt n’est revendiquée pour cette tranche. L’utilisateur a confirmé un partage réel après cette livraison.
 - Pour 0.5.6, les contrôles sont liés aux transitions réellement observées dans chaque instance. La nouvelle version doit encore être installée pour confirmer sur les deux PC que l’écran se met à jour aux moments attendus.
+- Pour 0.5.7, l’aperçu de l’icône a été vérifié en petit format et l’installateur doit être inspecté après génération. Aucun test automatisé n’est ajouté ou lancé dans cette tranche.
 - `npm run desktop-lifecycle-test` vérifie les courses à la réouverture ; `electron test/desktop-smoke.cjs` démarre puis ferme le vrai main Electron avec un profil et des ports isolés.
 - `npm run package:windows` génère l’installeur NSIS local.
 - Les captures vérifient la disposition, pas les états d’une session réseau réelle.
-- L’utilisateur a confirmé un partage réel Windows–Windows sur plusieurs essais, dont un partage réussi sur le réseau du travail le 7 décembre. Ne pas généraliser ce succès à tous les réseaux. Après installation de 0.5.6, vérifier les contrôles TCP et WebRTC pendant un partage actif puis après son arrêt. L’ouverture du vrai plein écran Windows et la reprise restent à confirmer après installation.
+- L’utilisateur a confirmé un partage réel Windows–Windows sur plusieurs essais, dont un partage réussi sur le réseau du travail le 7 décembre. Ne pas généraliser ce succès à tous les réseaux. Après installation de 0.5.7, vérifier l’icône Windows, les contrôles TCP/WebRTC pendant un partage actif puis après son arrêt, ainsi que le plein écran et la reprise.
 - Le paquet n’est pas signé. La mesure mémoire, les tests Linux, le fonctionnement hors Internet reproductible et le durcissement sécurité restent dans la feuille de route.
 
 ## Règles de travail
@@ -84,4 +87,4 @@ Ne pas oublier **MW — multibureau Windows** dans l’expérience cible et les 
 
 ## Prochaine action
 
-Installer 0.5.5 sur PC A et PC B, refaire le test sur le réseau du travail, puis exporter les journaux récents des deux machines. Comparer pour la même session `ice-candidate-forwarded`/`ice-candidate-received`, `ice-transport-summary`, `video-outbound-progress` et `video-inbound-stats-missing` ou `video-first-frame-timeout`. Si PC A génère et relaie des candidats mais PC B ne les reçoit/applique pas, suivre le trajet de signalisation. Si les deux côtés échangent les candidats et restent en ICE `checking` sans paire sélectionnée, examiner la catégorie réseau Windows et le filtrage UDP média avant toute modification des règles. Si PC A ne produit pas d’images encodées, vérifier la piste de capture. Confirmer également plein écran et reprise dans l’installateur Windows. Le partage réel Windows–Windows reste validé sur le réseau correspondant à `192.168.1.x`; le scénario du réseau `172.21.253.x` n’est pas validé. Préserver le dossier non suivi `test utilisateur/` et les identités cryptographiques existantes. La future maquette de la page d’aide reste attendue.
+Installer 0.5.7 sur PC A et PC B. Vérifier que la nouvelle icône est lisible dans le menu Démarrer et la barre des tâches, puis valider les mises à jour des états diagnostics lors du test TCP, de la première image et de l’arrêt du flux. Confirmer aussi plein écran et reprise. En cas d’échec WebRTC sur un LAN, comparer dans les journaux des deux PC les événements `ice-candidate-forwarded`/`ice-candidate-received`, `ice-transport-summary`, `video-outbound-progress` et `video-first-frame-timeout`; ne pas confondre découverte UDP ou TCP réussis avec un transport vidéo établi. Le partage réel Windows–Windows est confirmé sur les réseaux essayés, dont le réseau du travail le 7 décembre, mais ne vaut pas validation de tous les LAN. Préserver le dossier non suivi `test utilisateur/` et les identités cryptographiques existantes. La future maquette de la page d’aide reste attendue.
