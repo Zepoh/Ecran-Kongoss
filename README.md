@@ -21,6 +21,8 @@ Le prototype ne couvre pas encore l’AD Mode, le Relay Mode, le multibureau Win
 - **État réel :** le partage Windows–Windows a déjà fonctionné sur les réseaux essayés ; la compatibilité inter-versions v1 est testée par agents simulés, mais doit encore être confirmée sur deux installations physiques.
 - **Si aucune release n’est disponible :** le projet reste en phase de préparation de distribution ; la compilation n’est pas nécessaire pour les utilisateurs dès qu’un installeur de release est publié.
 
+Le parcours d’installation est détaillé dans [docs/install-windows.md](docs/install-windows.md) et le script de démonstration réelle dans [docs/demo-video-script.md](docs/demo-video-script.md).
+
 ## Pré-requis
 
 - Node.js 20 ou plus récent ;
