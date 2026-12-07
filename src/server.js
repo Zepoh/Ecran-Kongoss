@@ -15,6 +15,78 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const publicDir = path.join(__dirname, "public");
 const packageInfo = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "package.json"), "utf8"));
 const APP_VERSION = packageInfo.version;
+const PROTOCOL_VERSION = 1;
+const MIN_SUPPORTED_PROTOCOL_VERSION = 1;
+const MAX_SUPPORTED_PROTOCOL_VERSION = 1;
+const REQUIRED_PROTOCOL_CAPABILITIES = Object.freeze(["discovery", "signal-http", "webrtc-video"]);
+const OPTIONAL_PROTOCOL_CAPABILITIES = Object.freeze(["ice-candidates", "casting-sessions", "multi-viewers"]);
+const PROTOCOL_CAPABILITIES = Object.freeze([...REQUIRED_PROTOCOL_CAPABILITIES, ...OPTIONAL_PROTOCOL_CAPABILITIES]);
+
+function normalizeCapabilities(value) {
+  return Array.isArray(value)
+    ? [...new Set(value.filter((item) => typeof item === "string" && /^[a-z][a-z0-9-]{1,40}$/.test(item)).slice(0, 20))]
+    : [];
+}
+
+function protocolInteger(value) {
+  return Number.isInteger(value) && value >= 0 && value <= 1000 ? value : null;
+}
+
+function hasProtocolMetadata(peer) {
+  if (peer?.protocolMetadataAdvertised === false) return false;
+  if (peer?.protocolMetadataAdvertised === true) return true;
+  return protocolInteger(peer?.protocolVersion) !== null
+    || protocolInteger(peer?.minProtocolVersion) !== null
+    || protocolInteger(peer?.maxProtocolVersion) !== null
+    || Array.isArray(peer?.capabilities);
+}
+
+function compatibilityForPeer(peer) {
+  if (!hasProtocolMetadata(peer)) {
+    return {
+      status: "update-recommended",
+      label: "Mise à jour recommandée",
+      usable: true,
+      advertised: false,
+      reason: "legacy-peer",
+      negotiatedProtocolVersion: MIN_SUPPORTED_PROTOCOL_VERSION,
+      sharedCapabilities: [...REQUIRED_PROTOCOL_CAPABILITIES],
+      missingCapabilities: [...OPTIONAL_PROTOCOL_CAPABILITIES],
+    };
+  }
+  const advertisedVersion = protocolInteger(peer.protocolVersion);
+  const peerMin = protocolInteger(peer.minProtocolVersion) ?? advertisedVersion;
+  const peerMax = protocolInteger(peer.maxProtocolVersion) ?? advertisedVersion;
+  const peerCapabilities = normalizeCapabilities(peer.capabilities);
+  if (peerMin === null || peerMax === null || peerMin > peerMax) {
+    return { status: "incompatible", label: "Incompatible", usable: false, advertised: true, reason: "invalid-protocol-range", negotiatedProtocolVersion: null, sharedCapabilities: [], missingCapabilities: [...REQUIRED_PROTOCOL_CAPABILITIES] };
+  }
+  const negotiatedProtocolVersion = Math.min(peerMax, MAX_SUPPORTED_PROTOCOL_VERSION);
+  const minimumCommonVersion = Math.max(peerMin, MIN_SUPPORTED_PROTOCOL_VERSION);
+  if (negotiatedProtocolVersion < minimumCommonVersion) {
+    return { status: "incompatible", label: "Incompatible", usable: false, advertised: true, reason: "no-common-protocol", negotiatedProtocolVersion: null, sharedCapabilities: [], missingCapabilities: [...REQUIRED_PROTOCOL_CAPABILITIES] };
+  }
+  const sharedCapabilities = PROTOCOL_CAPABILITIES.filter((capability) => peerCapabilities.includes(capability));
+  const missingCapabilities = PROTOCOL_CAPABILITIES.filter((capability) => !peerCapabilities.includes(capability));
+  const missingRequired = REQUIRED_PROTOCOL_CAPABILITIES.filter((capability) => !peerCapabilities.includes(capability));
+  if (missingRequired.length) {
+    return { status: "incompatible", label: "Incompatible", usable: false, advertised: true, reason: "missing-required-capability", negotiatedProtocolVersion, sharedCapabilities, missingCapabilities };
+  }
+  if (OPTIONAL_PROTOCOL_CAPABILITIES.some((capability) => !peerCapabilities.includes(capability))) {
+    return { status: "limited", label: "Compatible avec limites", usable: true, advertised: true, reason: "optional-capability-missing", negotiatedProtocolVersion, sharedCapabilities, missingCapabilities };
+  }
+  return { status: "compatible", label: "Compatible", usable: true, advertised: true, reason: null, negotiatedProtocolVersion, sharedCapabilities, missingCapabilities: [] };
+}
+
+function localProtocolMetadata() {
+  return {
+    appVersion: APP_VERSION,
+    protocolVersion: PROTOCOL_VERSION,
+    minProtocolVersion: MIN_SUPPORTED_PROTOCOL_VERSION,
+    maxProtocolVersion: MAX_SUPPORTED_PROTOCOL_VERSION,
+    capabilities: [...PROTOCOL_CAPABILITIES],
+  };
+}
 
 function defaultProfilePath() {
   const configDirectory = process.platform === "win32"
@@ -614,6 +686,7 @@ function cleanPeers() {
 
 function rememberPeer(peer, event = "peer-learned") {
   if (!peer?.id || peer.id === peerId || !peer.host || !peer.port) return;
+  const protocolMetadataAdvertised = hasProtocolMetadata(peer);
   const previous = peers.get(peer.id);
   if (previous?.publicKey && peer.publicKey && previous.publicKey !== peer.publicKey) {
     trustedPeers.delete(peer.id);
@@ -625,24 +698,37 @@ function rememberPeer(peer, event = "peer-learned") {
     name: peer.name || peer.id,
     host: peer.host,
     port: Number(peer.port),
+    appVersion: typeof peer.appVersion === "string" ? peer.appVersion.slice(0, 30) : null,
+    protocolMetadataAdvertised,
+    protocolVersion: protocolInteger(peer.protocolVersion),
+    minProtocolVersion: protocolInteger(peer.minProtocolVersion),
+    maxProtocolVersion: protocolInteger(peer.maxProtocolVersion),
+    capabilities: normalizeCapabilities(peer.capabilities),
     publicKey: peer.publicKey || peers.get(peer.id)?.publicKey || null,
     casting: peer.casting === true,
     castSource: validSourceDescription(peer.castSource),
     lastSeen: Date.now(),
   };
-  if (!peers.has(nextPeer.id)) appendActivityLog(event, { peerId: nextPeer.id, peerName: nextPeer.name, host: nextPeer.host, port: nextPeer.port });
+  if (!peers.has(nextPeer.id)) appendActivityLog(event, { peerId: nextPeer.id, peerName: nextPeer.name, host: nextPeer.host, port: nextPeer.port, appVersion: nextPeer.appVersion, protocolVersion: nextPeer.protocolVersion, capabilities: nextPeer.capabilities.join(",") });
   peers.set(nextPeer.id, nextPeer);
 }
 
 function publicPeers() {
   cleanPeers();
+  const localCompatibility = compatibilityForPeer(localProtocolMetadata());
   return [
-    { id: peerId, name: peerName, host: advertisedHost, port: HTTP_PORT, self: true, casting: castState.active, castSource: castState.source, lastSeen: Date.now() },
+    { id: peerId, name: peerName, host: advertisedHost, port: HTTP_PORT, self: true, ...localProtocolMetadata(), compatibility: localCompatibility, casting: castState.active, castSource: castState.source, lastSeen: Date.now() },
     ...Array.from(peers.values()).map((peer) => ({
       id: peer.id,
       name: peer.name,
       host: peer.host,
       port: peer.port,
+      appVersion: peer.appVersion,
+      protocolVersion: peer.protocolVersion,
+      minProtocolVersion: peer.minProtocolVersion,
+      maxProtocolVersion: peer.maxProtocolVersion,
+      capabilities: peer.capabilities,
+      compatibility: compatibilityForPeer(peer),
       self: false,
       trusted: isPeerTrusted(peer),
       fingerprint: peerFingerprint(peer.publicKey),
@@ -730,6 +816,7 @@ async function routeSignal(body, res) {
     fromPeerHost: advertisedHost,
     fromPeerPort: HTTP_PORT,
     fromPeerPublicKey: publicKey,
+    ...localProtocolMetadata(),
   };
   const routedBody = { ...unsignedBody, signature: signSignal(unsignedBody) };
   const candidateFields = body.type === "candidate" ? summarizeIceCandidateForLog(body.payload) : {};
@@ -742,6 +829,11 @@ async function routeSignal(body, res) {
   const target = peers.get(body.toPeerId);
   if (!target) return json(res, 404, { error: "Peer not discovered" });
   if (!isPeerTrusted(target)) return json(res, 403, { error: "Pair non autorisé. Autorisez d’abord ce participant." });
+  const targetCompatibility = compatibilityForPeer(target);
+  if (!targetCompatibility.usable) {
+    appendActivityLog("signal-rejected", { reason: "protocol-incompatible", type: body.type, sessionId: body.sessionId, toPeerId: body.toPeerId, peerProtocolVersion: target.protocolVersion, compatibility: targetCompatibility.status });
+    return json(res, 426, { error: "Versions de protocole incompatibles.", compatibility: targetCompatibility });
+  }
   try {
     await postJson(target.host, target.port, "/internal/signal", routedBody);
     if (body.type !== "candidate") appendActivityLog("signal-forwarded", { type: body.type, sessionId: body.sessionId, toPeerId: body.toPeerId });
@@ -782,14 +874,14 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
   try {
     if (LOCAL_ONLY_PATHS.has(url.pathname) && !isLoopbackRequest(req)) return json(res, 403, { error: "Cette ressource est disponible uniquement sur la machine locale." });
-    if (req.method === "GET" && url.pathname === "/api/info") return json(res, 200, { id: peerId, name: peerName, version: APP_VERSION, host: advertisedHost, port: HTTP_PORT, casting: castState.active, castSource: castState.source });
+    if (req.method === "GET" && url.pathname === "/api/info") return json(res, 200, { id: peerId, name: peerName, version: APP_VERSION, ...localProtocolMetadata(), compatibility: compatibilityForPeer(localProtocolMetadata()), host: advertisedHost, port: HTTP_PORT, casting: castState.active, castSource: castState.source });
     if (req.method === "GET" && url.pathname === "/api/diagnostics") {
       refreshAdvertisedInterface();
       const network = await readWifiContext();
       const candidates = networkInterfaces();
       return json(res, 200, {
         generatedAt: new Date().toISOString(),
-        local: { id: peerId, name: peerName, host: advertisedHost, port: HTTP_PORT, discoveryPort: DISCOVERY_PORT },
+        local: { id: peerId, name: peerName, host: advertisedHost, port: HTTP_PORT, discoveryPort: DISCOVERY_PORT, ...localProtocolMetadata() },
         selectedInterface: { name: selectedInterface.interfaceName, address: selectedInterface.address, netmask: selectedInterface.netmask, score: selectedInterface.score, routeMetric: selectedInterface.routeMetric ?? null, defaultGateway: selectedInterface.defaultGateway ?? null, linkType: network.linkType, ssid: network.ssid },
         interfaceSelection: interfaceSelectionSummary(),
         network,
@@ -893,7 +985,12 @@ const server = http.createServer(async (req, res) => {
         appendActivityLog("signal-rejected", { reason: "untrusted-peer", fromPeerId: body.fromPeerId, sessionId: body.sessionId, type: body.type });
         return json(res, 403, { error: "Peer not authorized" });
       }
-      rememberPeer({ id: body.fromPeerId, name: body.fromPeerName, host: body.fromPeerHost, port: body.fromPeerPort, publicKey: body.fromPeerPublicKey }, "peer-learned-from-signal");
+      const incomingCompatibility = compatibilityForPeer(body);
+      if (!incomingCompatibility.usable) {
+        appendActivityLog("signal-rejected", { reason: "protocol-incompatible", fromPeerId: body.fromPeerId, sessionId: body.sessionId, type: body.type, compatibility: incomingCompatibility.status });
+        return json(res, 426, { error: "Versions de protocole incompatibles.", compatibility: incomingCompatibility });
+      }
+      rememberPeer({ id: body.fromPeerId, name: body.fromPeerName, host: body.fromPeerHost, port: body.fromPeerPort, publicKey: body.fromPeerPublicKey, appVersion: body.appVersion, protocolVersion: body.protocolVersion, minProtocolVersion: body.minProtocolVersion, maxProtocolVersion: body.maxProtocolVersion, capabilities: body.capabilities }, "peer-learned-from-signal");
       enqueueSignal(body);
       if (body.type === "candidate") appendActivityLog("ice-candidate-received", { sessionId: body.sessionId, fromPeerId: body.fromPeerId, remoteAddress: knownPeer.host, localInterface: selectedInterface.interfaceName, localAddress: selectedInterface.address, ...summarizeIceCandidateForLog(body.payload) });
       return json(res, 202, { delivered: "local" });
@@ -927,14 +1024,14 @@ discovery.on("message", (buffer, rinfo) => {
     discoveryState.lastReceivedAt = new Date().toISOString();
     discoveryState.receivedCount += 1;
     if (!message.host || !message.port || !message.publicKey) return;
-    rememberPeer({ id: message.id, name: message.name, host: message.host, port: message.port, publicKey: message.publicKey, casting: message.casting, castSource: message.castSource }, "peer-discovered");
+    rememberPeer({ id: message.id, name: message.name, host: message.host, port: message.port, publicKey: message.publicKey, appVersion: message.appVersion || message.version, protocolVersion: message.protocolVersion, minProtocolVersion: message.minProtocolVersion, maxProtocolVersion: message.maxProtocolVersion, capabilities: message.capabilities, casting: message.casting, castSource: message.castSource }, "peer-discovered");
   } catch {
     // Ignore unrelated UDP traffic on the discovery port.
   }
 });
 function announce() {
   refreshAdvertisedInterface();
-  const payload = Buffer.from(JSON.stringify({ kind: "ecran-kongoss/peer", id: peerId, name: peerName, host: advertisedHost, port: HTTP_PORT, publicKey, casting: castState.active, castSource: castState.source }));
+  const payload = Buffer.from(JSON.stringify({ kind: "ecran-kongoss/peer", id: peerId, name: peerName, host: advertisedHost, port: HTTP_PORT, publicKey, ...localProtocolMetadata(), casting: castState.active, castSource: castState.source }));
   for (const target of discoveryTargets()) {
     discovery.send(payload, 0, payload.length, DISCOVERY_PORT, target, (error) => {
       if (error) {

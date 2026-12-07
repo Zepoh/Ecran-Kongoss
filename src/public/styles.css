@@ -120,6 +120,10 @@ strong { font-weight:600; }
 .broadcast-waves { position:absolute; left:15.65px; top:1.65px; }
 .peer-identity strong { font-size:15px; }
 .peer-profile,.peer-meta,.peer-ip small { display:block; font-size:12px; color:var(--muted); }
+.compatibility-badge { display:inline-flex; margin-left:4px; padding:2px 6px; border-radius:5px; font-size:10px; line-height:14px; font-weight:600; }
+.compatibility-compatible { background:#e8f0e9; color:var(--green); }
+.compatibility-limited,.compatibility-update-recommended { background:#fff3df; color:#925b16; }
+.compatibility-incompatible { background:#fbe8e6; color:var(--danger); }
 .peer-diagnostics { display:grid; grid-template-columns:286px minmax(150px,1fr); gap:16px 32px; align-items:center; }
 .peer-measurement { display:flex; align-items:center; gap:12px; width:286px; }
 .connectivity-measure { flex:1; min-width:84px; display:grid; }

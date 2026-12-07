@@ -1415,6 +1415,11 @@ async function requestStream(peerId) {
   setFlowView("sharing", true);
   const sessionId = crypto.randomUUID();
   const peer = peerRecords.get(peerId);
+  const compatibility = peerCompatibility(peer);
+  if (!compatibility.usable) {
+    setStatus(`${peerLabel(peerId)} est incompatible avec cette version d’Écran-Kongoss.`, true);
+    return;
+  }
   if (!peer?.casting) {
     setStatus(`${peerLabel(peerId)} n’annonce pas de diffusion actuellement.`, true);
     return;
@@ -1626,12 +1631,30 @@ function peerMeasurement(peer) {
   return `<div class="connectivity-measure ${connectivity.ok ? "ok" : "error"}"><strong>${escapeHtml(latency)}</strong><span>${connectivity.source === "automatic" ? "Test automatique" : "Test manuel"}</span></div>`;
 }
 
+const compatibilityLabels = {
+  compatible: "Compatible",
+  limited: "Compatible avec limites",
+  "update-recommended": "Mise à jour recommandée",
+  incompatible: "Incompatible",
+};
+
+function peerCompatibility(peer) {
+  const compatibility = peer?.compatibility || {};
+  const status = compatibilityLabels[compatibility.status] ? compatibility.status : "update-recommended";
+  return { ...compatibility, status, label: compatibilityLabels[status], usable: compatibility.usable !== false };
+}
+
+function compatibilityMarkup(peer) {
+  const compatibility = peerCompatibility(peer);
+  return `<span class="compatibility-badge compatibility-${escapeHtml(compatibility.status)}" title="Protocole ${escapeHtml(peer.protocolVersion ?? "ancien ou non annoncé")}">${escapeHtml(compatibility.label)}</span>`;
+}
+
 function renderAvailableCasts(remotePeers) {
   if (!availableCastsEl || !availableCastsCountEl) return;
   const casts = remotePeers.filter((peer) => peer.casting && peerMatchesSearch(peer));
   availableCastsCountEl.textContent = String(casts.length);
   availableCastsEl.innerHTML = casts.length
-    ? casts.map((peer) => `<div class="available-cast"><span class="available-cast-icon" aria-hidden="true"><img src="/assets/cast.svg" alt="" /></span><span><strong>${escapeHtml(peer.castSource || "Diffusion disponible")}</strong><span class="peer-meta">${escapeHtml(peer.name)} · ${escapeHtml(peer.host)}</span><span class="share-active">${escapeHtml(peer.castSource || "Écran ou fenêtre")}</span></span><button class="outline" data-available-cast="${escapeHtml(peer.id)}">Regarder</button></div>`).join("")
+    ? casts.map((peer) => `<div class="available-cast"><span class="available-cast-icon" aria-hidden="true"><img src="/assets/cast.svg" alt="" /></span><span><strong>${escapeHtml(peer.castSource || "Diffusion disponible")}</strong><span class="peer-meta">${escapeHtml(peer.name)} · ${escapeHtml(peer.host)}</span><span class="share-active">${escapeHtml(peer.castSource || "Écran ou fenêtre")}</span>${compatibilityMarkup(peer)}</span><button class="outline" data-available-cast="${escapeHtml(peer.id)}"${peerCompatibility(peer).usable ? "" : " disabled"}>${peerCompatibility(peer).usable ? "Regarder" : "Incompatible"}</button></div>`).join("")
     : `<div class="peer-empty compact"><h3>Aucune diffusion disponible</h3><p>Une diffusion annoncée par un participant autorisé apparaîtra ici.</p></div>`;
   availableCastsEl.querySelectorAll("[data-available-cast]").forEach((button) => {
     button.onclick = () => requestStream(button.dataset.availableCast);
@@ -1659,8 +1682,11 @@ function renderPeerList(remotePeers) {
   const renderGroup = (label, group) => `<section class="peer-group"><h3 class="peer-group-heading">${label} <span>${group.length}</span></h3>${group.map((peer) => {
     const row = document.createElement("div");
     row.className = "peer";
+    const compatibility = peerCompatibility(peer);
     const peerAction = !peer.trusted
       ? `<span class="share-disabled">Autorisez ce PC avant de partager</span>`
+      : !compatibility.usable
+        ? `<span class="share-disabled">Versions incompatibles</span>`
       : peer.casting && isReceivingFrom(peer.id)
         ? `<span class="share-active" role="status">↓ Consultation active</span>`
         : peer.casting && pendingViewerRequests.has(peer.id)
@@ -1678,7 +1704,7 @@ function renderPeerList(remotePeers) {
     const icon = peer.casting ? '<img class="broadcast-monitor" src="/assets/broadcast-monitor.svg" alt="" /><img class="broadcast-waves" src="/assets/broadcast-waves.svg" alt="" />' : '<img src="/assets/peer.svg" alt="" />';
     const ipParts = String(peer.host).split(".");
     const ipMarkup = ipParts.length === 4 ? `${ipParts.slice(0,3).map(escapeHtml).join(".")}<strong>.${escapeHtml(ipParts[3])}</strong>` : `<strong>${escapeHtml(peer.host)}</strong>`;
-    row.innerHTML = `<span class="peer-device-icon" aria-hidden="true">${icon}</span><span class="peer-identity" data-peer-name="${escapeHtml(peer.id)}"><strong>${escapeHtml(peer.name)}</strong><span class="peer-profile">PC participant</span></span><span class="peer-diagnostics"><span class="peer-measurement">${peerMeasurement(peer)}<button class="outline" data-connectivity-test aria-label="Tester la connectivité avec ${escapeHtml(peer.name)}">Tester la connectivité</button></span><span class="peer-ip"><span class="peer-ip-address">${ipMarkup}</span><small>IP locale · ${peer.port}</small></span></span><span class="peer-actions peer-row-actions">${peer.casting ? `${castStatus}${peerAction}` : ""}</span><details class="peer-permissions"><summary>${trustStatus} · Gérer l’accès</summary><div class="peer-actions">${fingerprint}${trustAction}</div></details>`;
+    row.innerHTML = `<span class="peer-device-icon" aria-hidden="true">${icon}</span><span class="peer-identity" data-peer-name="${escapeHtml(peer.id)}"><strong>${escapeHtml(peer.name)}</strong><span class="peer-profile">PC participant · ${compatibilityMarkup(peer)}</span></span><span class="peer-diagnostics"><span class="peer-measurement">${peerMeasurement(peer)}<button class="outline" data-connectivity-test aria-label="Tester la connectivité avec ${escapeHtml(peer.name)}">Tester la connectivité</button></span><span class="peer-ip"><span class="peer-ip-address">${ipMarkup}</span><small>IP locale · ${peer.port}</small></span></span><span class="peer-actions peer-row-actions">${peer.casting ? `${castStatus}${peerAction}` : ""}</span><details class="peer-permissions"><summary>${trustStatus} · Gérer l’accès</summary><div class="peer-actions">${fingerprint}${trustAction}</div></details>`;
     const requestButton = row.querySelector("[data-request-stream]");
     if (requestButton) requestButton.onclick = () => requestStream(peer.id);
     const trustButton = row.querySelector("[data-peer-trust]");

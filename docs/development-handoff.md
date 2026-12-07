@@ -4,9 +4,9 @@
 
 - Dépôt : https://github.com/Zepoh/Ecran-Kongoss
 - Dossier : `D:\Projets\ecran-kongoss-developpement`.
-- Version de cette livraison : **0.5.9**.
-- Installeur local : `dist\Écran-Kongoss Setup 0.5.9.exe` (les artefacts dist sont ignorés par Git ; un git pull ne les télécharge pas).
-- Branche de travail de cette tranche : `codex/video-player-layout` ; branche d’intégration : `codex/fix-ssid-retrieval`.
+- Version de cette livraison : **0.6.0**.
+- Installeur local : `dist\Écran-Kongoss Setup 0.6.0.exe` (les artefacts dist sont ignorés par Git ; un git pull ne les télécharge pas).
+- Branche de travail de cette tranche : `codex/protocol-compatibility` ; branche d’intégration : `codex/fix-ssid-retrieval`.
 - Branche précédente : `codex/manual-network-interface-selection`.
 - Préserver le dossier non suivi `test utilisateur/` : il appartient à l’utilisateur.
 
@@ -70,6 +70,8 @@ La version 0.5.9 ajuste le lecteur vidéo : le plein écran masque le titre, l�
 
 La stratégie validée pour les prochaines versions est enregistrée dans ADR-0020 : annoncer version applicative, version de protocole et capacités ; négocier une compatibilité sûre ; limiter la rétrocompatibilité ; puis seulement étudier une mise à jour LAN vérifiée par signature, hash, autorisation explicite et protection anti-downgrade. La négociation de protocole est prioritaire avant l’alpha ; la mise à jour LAN est postérieure à la chaîne d’installation signée.
 
+La version 0.6.0 implémente la première tranche de cette stratégie : le protocole v1 annonce sa version, sa plage acceptée et ses capacités dans `/api/info`, les annonces UDP et les messages de signalisation. Les pairs sont classés selon leur compatibilité ; les pairs anciens sans métadonnées restent utilisables mais sont signalés comme nécessitant une mise à jour ; une signalisation vers un protocole incompatible est refusée.
+
 La règle d’installation existante couvre TCP 47890 et UDP 47891 sur le profil privé. Elle n’ouvre pas de plage UDP média WebRTC. C’est une piste à examiner si les nouveaux journaux montrent un échec ICE ; aucun changement de pare-feu n’a été fait dans 0.5.5.
 
 ## Vérifications et limites
@@ -94,4 +96,4 @@ Ne pas oublier **MW — multibureau Windows** dans l’expérience cible et les 
 
 ## Prochaine action
 
-Installer 0.5.9 sur PC A et PC B. Vérifier l’adresse LAN affichée sur chaque PC, les états diagnostics, le test TCP, la première image, l’arrêt du flux, le plein écran sans scroll ni commandes, Espace, Échap, double-clic et la visibilité du titre/lecteur/commandes hors plein écran. Pour la session vidéo, vérifier que l’offre/réponse arrivent avec les candidats ICE rassemblés et comparer `ice-candidate-forwarded`/`ice-candidate-received`, `ice-transport-summary`, `video-outbound-progress` et `video-first-frame-timeout` dans les deux journaux. Ne pas confondre découverte UDP ou TCP réussis avec un transport vidéo établi. Prochaine étape produit : concevoir le schéma version/protocole/capacités et la matrice de compatibilité avant toute mise à jour LAN. Préserver le dossier non suivi `test utilisateur/` et les identités cryptographiques existantes. La future maquette de la page d’aide reste attendue.
+Installer 0.6.0 sur PC A et PC B. Vérifier l’adresse LAN affichée sur chaque PC, les états diagnostics, le test TCP, la première image, l’arrêt du flux, le plein écran sans scroll ni commandes, Espace, Échap, double-clic et la visibilité du titre/lecteur/commandes hors plein écran. Vérifier aussi les quatre états de compatibilité avec des pairs de versions différentes. Pour la session vidéo, vérifier que l’offre/réponse arrivent avec les candidats ICE rassemblés et comparer `ice-candidate-forwarded`/`ice-candidate-received`, `ice-transport-summary`, `video-outbound-progress` et `video-first-frame-timeout` dans les deux journaux. Ne pas confondre découverte UDP ou TCP réussis avec un transport vidéo établi. La mise à jour LAN signée reste à concevoir après validation réelle de la compatibilité. Préserver le dossier non suivi `test utilisateur/` et les identités cryptographiques existantes. La future maquette de la page d’aide reste attendue.

@@ -21,6 +21,9 @@ assert.match(app, /acceptCastRequest/);
 assert.match(app, /stopCasting/);
 assert.match(app, /castTopologyEl/);
 assert.match(app, /automaticConnectivityTested/);
+assert.match(app, /compatibilityLabels/);
+assert.match(app, /Compatible avec limites/);
+assert.match(app, /Versions incompatibles/);
 assert.match(app, /testConnectivity\(peer\.id, \{ automatic: true, refreshBefore: false \}\)/);
 assert.match(app, /Test automatique/);
 assert.match(app, /Actualisation globale en cours/);
@@ -47,5 +50,6 @@ assert.match(html, /id="local-address"/);
 assert.match(html, /data-flow-step="configuration"/);
 assert.match(html, /data-flow-step="discovery"/);
 assert.match(html, /data-flow-step="sharing"/);
+assert.match(css, /\.compatibility-badge/);
 
 console.log("UI behavior checks passed: Figma-inspired shell, diagnostic panel and fullscreen are wired.");

@@ -29,7 +29,7 @@ Chaque PC exécute la même petite application Node.js :
 
 ## Compatibilité inter-versions
 
-La version de l’application et la version du protocole sont distinctes. Les annonces LAN et les messages de signalisation devront exposer la version du protocole, la plage minimale/maximale acceptée et les capacités optionnelles. Avant toute session, les deux agents négocient la plus haute version commune sûre et les capacités communes. Une capacité inconnue est ignorée ; aucune version commune sûre entraîne un refus explicite avec une indication de mise à jour.
+La version de l’application et la version du protocole sont distinctes. Les annonces LAN et les messages de signalisation exposent la version du protocole, la plage minimale/maximale acceptée et les capacités optionnelles. Avant toute session, les deux agents déterminent la plus haute version commune sûre et les capacités communes. Une capacité inconnue est ignorée ; aucune version commune sûre entraîne un refus explicite avec une indication de mise à jour. Le protocole v1 est implémenté dans la version 0.6.0.
 
 La découverte annonce ces informations mais ne constitue pas une preuve d’identité. La négociation et l’accès au flux restent soumis au jumelage, à l’autorisation et à la validation cryptographique du pair.
 
