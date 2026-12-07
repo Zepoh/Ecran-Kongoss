@@ -106,7 +106,8 @@ strong { font-weight:600; }
 .discovery-toolbar input { flex:1; padding-left:44px; background:white url('/assets/search.svg') no-repeat 16px center; }
 .discovery-summary { display:flex; align-items:center; justify-content:space-between; gap:24px; padding:24px; background:white; border:1px solid var(--line); border-bottom:0; border-radius:12px 12px 0 0; }
 .discovery-summary strong { font-size:18px; }
-.discovery-summary p { max-width:540px; font-size:12px; color:var(--muted); }
+.discovery-summary p { max-width:540px; margin:0; font-size:12px; line-height:1.45; color:var(--muted); }
+.discovery-summary p strong { color:var(--ink); font-weight:700; }
 .peer-group { border:1px solid var(--line); border-top:0; background:white; }
 .peer-group:last-child { border-radius:0 0 12px 12px; }
 .peer-group-heading { padding:12px 24px; background:#f6f7f3; font-size:13px; }
