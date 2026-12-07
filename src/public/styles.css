@@ -202,14 +202,16 @@ strong { font-weight:600; }
 .stream h1 { font-size:36px; }
 .stream-state { color:var(--muted); margin:6px 0 24px; }
 .stream-player { border:4px solid var(--ink); border-radius:14px; overflow:hidden; background:white; }
-.stream-player:fullscreen,.stream-player:-webkit-full-screen { width:100vw; height:100vh; display:flex; flex-direction:column; justify-content:center; border:0; border-radius:0; background:#101418; }
-.stream-player:fullscreen video,.stream-player:-webkit-full-screen video { width:100%; height:calc(100vh - 100px); aspect-ratio:auto; }
-.stream-player:fullscreen .video-actions,.stream-player:-webkit-full-screen .video-actions { color:white; background:#101418; }
-.stream-player video { display:block; width:100%; aspect-ratio:16/9; object-fit:contain; background:#101418; }
+.stream-player:fullscreen,.stream-player:-webkit-full-screen { width:100vw; height:100vh; display:flex; flex-direction:column; justify-content:center; border:0; border-radius:0; background:#101418; overflow:hidden; }
+.stream-player:fullscreen video,.stream-player:-webkit-full-screen video { width:100%; height:100%; max-height:none; aspect-ratio:auto; }
+.stream-player:fullscreen .video-actions,.stream-player:-webkit-full-screen .video-actions,.stream.fullscreen-fallback .video-actions { display:none; }
+.stream-player video { display:block; width:100%; max-height:calc(100vh - 360px); aspect-ratio:16/9; object-fit:contain; background:#101418; }
 .video-actions { display:flex; flex-wrap:wrap; align-items:center; gap:12px; padding:12px 18px; }
 .video-actions .quality { flex:1; font-size:13px; color:var(--muted); }
-.stream.fullscreen-fallback { position:fixed; inset:0; z-index:1000; margin:0; padding:16px; background:#101418; overflow:auto; }
-.stream.fullscreen-fallback video { height:calc(100vh - 140px); aspect-ratio:auto; }
+.stream.fullscreen-fallback { position:fixed; inset:0; z-index:1000; display:block; margin:0; padding:0; background:#101418; overflow:hidden; }
+.stream.fullscreen-fallback > h1,.stream.fullscreen-fallback > .stream-state { display:none; }
+.stream.fullscreen-fallback .stream-player { width:100vw; height:100vh; border:0; border-radius:0; overflow:hidden; }
+.stream.fullscreen-fallback video { width:100%; height:100%; max-height:none; aspect-ratio:auto; }
 .footer { margin-top:auto; min-height:90px; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; padding:24px max(24px,calc((100% - 1120px)/2)); background:white; color:var(--muted); font-size:11px; }
 .flow-section:last-of-type { margin-bottom:32px; }
 #participants-section { margin-bottom:48px; }
