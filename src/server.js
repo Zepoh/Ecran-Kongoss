@@ -747,8 +747,8 @@ async function routeSignal(body, res) {
     if (body.type !== "candidate") appendActivityLog("signal-forwarded", { type: body.type, sessionId: body.sessionId, toPeerId: body.toPeerId });
     else appendActivityLog("ice-candidate-forwarded", { sessionId: body.sessionId, fromPeerId: peerId, toPeerId: body.toPeerId, localInterface: selectedInterface.interfaceName, localAddress: selectedInterface.address, remoteAddress: target.host, ...candidateFields });
     return json(res, 202, { delivered: "remote" });
-  } catch {
-    appendActivityLog("signal-delivery-failed", { type: body.type, sessionId: body.sessionId, toPeerId: body.toPeerId });
+  } catch (error) {
+    appendActivityLog("signal-delivery-failed", { type: body.type, sessionId: body.sessionId, toPeerId: body.toPeerId, targetHost: target.host, targetPort: target.port, message: error.message || "Peer unavailable" });
     return json(res, 502, { error: "Peer unavailable" });
   }
 }

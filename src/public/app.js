@@ -65,6 +65,7 @@ const interfaceApplyEl = document.querySelector("#interface-apply");
 const interfaceSelectionStatusEl = document.querySelector("#interface-selection-status");
 const connections = new Map();
 const pendingCandidates = new Map();
+const localCandidateFlushers = new Map();
 const pendingViewerRequests = new Map();
 const requests = new Map();
 const castRequests = new Map();
@@ -402,6 +403,26 @@ function signal(toPeerId, sessionId, type, payload, metadata = {}) {
       if (type !== "candidate") recordPeerTcpEvidence(toPeerId, { ok: false, source: `Signal ${type}`, sessionId, error: error.message });
       throw error;
     });
+}
+
+function waitForIceGatheringComplete(connection, sessionId, peerId, role, timeoutMs = 3000) {
+  if (connection.iceGatheringState === "complete") return Promise.resolve(true);
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (completed) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      connection.removeEventListener("icegatheringstatechange", onStateChange);
+      if (!completed) logActivity("ice-gathering-wait-timeout", { role, sessionId, peerId, state: connection.iceGatheringState, timeoutMs });
+      resolve(completed);
+    };
+    const onStateChange = () => {
+      if (connection.iceGatheringState === "complete") finish(true);
+    };
+    const timer = setTimeout(() => finish(false), timeoutMs);
+    connection.addEventListener("icegatheringstatechange", onStateChange);
+  });
 }
 
 function describeCaptureSource(stream) {
@@ -1118,6 +1139,7 @@ function stopReceivedStream(sessionId, reason = "user", notifyPeer = true) {
   if (notifyPeer && peerId) signal(peerId, sessionId, "share-stopped", { reason }).catch(() => {});
   logActivity("share-stopped", { role: "receiver", sessionId, peerId, reason });
   stopQualityMonitor(sessionId);
+  localCandidateFlushers.delete(sessionId);
   connections.get(sessionId)?.close();
   connections.delete(sessionId);
   clearWebRtcSessionEvidence(sessionId, { preserveFailure: reason === "connection-ended" });
@@ -1262,6 +1284,7 @@ function stopLocalShare(sessionId, reason = "user", notifyPeer = true) {
   stoppingShares.add(sessionId);
   stopOutboundMonitor(sessionId);
   if (notifyPeer) signal(share.peerId, sessionId, "share-stopped", { reason }).catch(() => {});
+  localCandidateFlushers.delete(sessionId);
   logActivity(share.viewer ? "viewer-session-stopped" : "share-stopped", { role: "emitter", sessionId, peerId: share.peerId, reason });
   clearWebRtcSessionEvidence(sessionId, { preserveFailure: reason === "connection-ended" });
   if (share.stopTracks) share.stream.getTracks().forEach((track) => track.stop());
@@ -1281,15 +1304,25 @@ function makeConnection(peerId, sessionId, role = "unknown") {
   webRtcSessionEvidence.set(sessionId, { peerId, peerName: knownPeer?.name || peerLabel(peerId), role, phase: "negotiating", firstFrameConfirmed: false, updatedAt: Date.now() });
   scheduleDiagnosticsRefresh();
   if (!pendingCandidates.has(sessionId)) pendingCandidates.set(sessionId, []);
+  const queuedLocalCandidates = [];
+  let localCandidatesReady = false;
+  const sendCandidate = (payload) => signal(peerId, sessionId, "candidate", payload).catch((error) => {
+    logActivity("ice-candidate-send-failed", { role, sessionId, peerId, ...summarizeIceCandidate(payload), message: error.message || "signalisation candidate échouée" });
+    scheduleDiagnosticsRefresh();
+  });
+  const flushLocalCandidates = () => {
+    localCandidatesReady = true;
+    queuedLocalCandidates.splice(0).forEach(sendCandidate);
+  };
+  localCandidateFlushers.set(sessionId, flushLocalCandidates);
   let candidateCount = 0;
   connection.onicecandidate = ({ candidate }) => {
     if (candidate) {
       candidateCount += 1;
-      signal(peerId, sessionId, "candidate", candidate.toJSON()).catch((error) => {
-        logActivity("ice-candidate-send-failed", { role, sessionId, peerId, ...summarizeIceCandidate(candidate), message: error.message || "signalisation candidate échouée" });
-        setStatus(error.message, true);
-      });
-      logActivity("ice-candidate-generated", { role, sessionId, peerId, candidateCount, ...summarizeIceCandidate(candidate) });
+      const payload = candidate.toJSON();
+      if (localCandidatesReady) sendCandidate(payload);
+      else queuedLocalCandidates.push(payload);
+      logActivity("ice-candidate-generated", { role, sessionId, peerId, candidateCount, pendingLocalCount: queuedLocalCandidates.length, ...summarizeIceCandidate(candidate) });
     } else {
       logActivity("ice-gathering-complete", { role, sessionId, peerId, candidateCount });
     }
@@ -1400,11 +1433,14 @@ async function acceptCastRequest(sessionId, request) {
     const offer = await connection.createOffer();
     await connection.setLocalDescription(offer);
     logActivity("local-description-set", { role: "emitter", sessionId, peerId: request.fromPeerId, descriptionType: connection.localDescription?.type || null, iceGatheringState: connection.iceGatheringState, signalingState: connection.signalingState });
+    await waitForIceGatheringComplete(connection, sessionId, request.fromPeerId, "emitter");
     await signal(request.fromPeerId, sessionId, "offer", connection.localDescription, { purpose: "cast-viewer" });
+    localCandidateFlushers.get(sessionId)?.();
     addLocalShare(request.fromPeerId, sessionId, activeCast.stream, connection, { stopTracks: false, viewer: true });
     startOutboundMonitor(sessionId, connection);
     setStatus(`${peerLabel(request.fromPeerId)} consulte maintenant la diffusion.`);
   } catch (error) {
+    localCandidateFlushers.delete(sessionId);
     connections.get(sessionId)?.close();
     connections.delete(sessionId);
     recordWebRtcSessionEvidence(sessionId, { phase: "failed", failure: error.message || "Échec de création de l’offre" });
@@ -1463,7 +1499,9 @@ async function acceptRequest(sessionId, request) {
     const answer = await connection.createAnswer();
     await connection.setLocalDescription(answer);
     logActivity("local-description-set", { role: "receiver", sessionId, peerId: request.fromPeerId, descriptionType: connection.localDescription?.type || null, iceGatheringState: connection.iceGatheringState, signalingState: connection.signalingState });
+    await waitForIceGatheringComplete(connection, sessionId, request.fromPeerId, "receiver");
     await signal(request.fromPeerId, sessionId, "answer", connection.localDescription);
+    localCandidateFlushers.get(sessionId)?.();
     watchForRemoteVideoTrack(sessionId, request.fromPeerId, connection);
     setStatus(`Consultation de ${peerLabel(request.fromPeerId)} en cours.`);
   } catch (error) {
