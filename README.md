@@ -127,3 +127,5 @@ La version 0.6.0 annonce déjà la version de protocole et les capacités d’un
 ## Distribution et licence
 
 Les versions distribuées doivent être publiées dans une GitHub Release avec leur installeur Windows, leur hash SHA-256, leurs versions testées, leur procédure de désinstallation et leurs limites connues. La licence proposée pour préserver les avis d’auteur et faciliter la redistribution est [Apache License 2.0](docs/licensing.md) ; elle n’est pas encore déclarée comme licence juridique du dépôt tant que les titulaires des droits ne l’ont pas confirmée.
+
+Les notes préparées pour la prochaine release sont dans [docs/releases/0.6.0.md](docs/releases/0.6.0.md). Elles distinguent les scénarios simulés des validations physiques encore manquantes.
