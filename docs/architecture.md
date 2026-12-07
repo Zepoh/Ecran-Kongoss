@@ -27,6 +27,12 @@ Chaque PC exécute la même petite application Node.js :
 7. l’état « diffusion disponible » est ajouté aux annonces UDP et à la liste des participants ;
 8. le caster conserve une capture et crée une connexion WebRTC indépendante pour chaque spectateur autorisé.
 
+## Compatibilité inter-versions
+
+La version de l’application et la version du protocole sont distinctes. Les annonces LAN et les messages de signalisation devront exposer la version du protocole, la plage minimale/maximale acceptée et les capacités optionnelles. Avant toute session, les deux agents négocient la plus haute version commune sûre et les capacités communes. Une capacité inconnue est ignorée ; aucune version commune sûre entraîne un refus explicite avec une indication de mise à jour.
+
+La découverte annonce ces informations mais ne constitue pas une preuve d’identité. La négociation et l’accès au flux restent soumis au jumelage, à l’autorisation et à la validation cryptographique du pair.
+
 Le prototype n’utilise donc pas de serveur distant pour le parcours local. Le serveur HTTP de chaque PC joue uniquement le rôle d’agent local et de relais de signalisation, pas de relais média.
 
 ## Flux principal
@@ -57,7 +63,10 @@ Une diffusion peut être active sans spectateur. Chaque nouvelle demande est pr�
 - Aucune capacité de relais, de mesure de performance ou de bascule Internet n’est prétendue fonctionnelle.
 - L’annonce d’une diffusion ne vaut pas autorisation : le pair doit être autorisé et le caster doit accepter la demande avant l’ouverture du média.
 - Le test de connectivité TCP de l’agent ne suffit pas à prouver qu’un flux WebRTC peut passer : le média utilise aussi des candidats UDP temporaires et des états ICE. Le diagnostic doit distinguer ces niveaux et ne doit pas conclure à un besoin d’Internet uniquement à partir d’un échec WebRTC.
+- Le numéro de version affiché par un pair ne suffit pas à déterminer la compatibilité ; le protocole et les capacités négociées font foi.
 
 ## Évolution éventuelle
 
 Après les tests réels Windows/Linux, comparer cette approche à mDNS/DNS-SD, à une signalisation centralisée locale et à une architecture SFU. Aucun de ces choix n’est validé par ce PoC.
+
+La mise à jour depuis le LAN reste hors du noyau. Elle ne pourra être étudiée qu’après la négociation de protocole, la signature vérifiable des installateurs et une politique anti-downgrade documentée.

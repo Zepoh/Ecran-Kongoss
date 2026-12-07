@@ -117,3 +117,7 @@ Les critères et les limites sont détaillés dans `docs/test-plan.md`.
 ## Après le PoC
 
 Le PoC est validé comme preuve fonctionnelle Windows–Windows, mais pas encore comme version distribuable sans assistance. Le [plan de sécurité](docs/security-plan.md), la [feuille de route](docs/roadmap.md) et la [décision de distribution](docs/decisions/0007-security-and-distribution.md) décrivent les étapes suivantes. Electron est une orientation d’expérimentation pour le paquet Windows ; le protocole LAN/WebRTC doit rester interopérable avec Linux.
+
+### Compatibilité entre versions
+
+Le numéro de version visible aide au diagnostic, mais la compatibilité future sera déterminée par une négociation de version de protocole et de capacités. Une version ancienne pourra fonctionner avec une version récente uniquement si elles partagent une version de protocole sûre. Les mises à jour depuis le LAN sont prévues après cette négociation et devront être signées, vérifiées, confirmées par l’utilisateur et protégées contre le downgrade ; un PC découvert ne sera jamais autorisé à distribuer ou exécuter automatiquement un installateur.

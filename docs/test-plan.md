@@ -1,5 +1,19 @@
 # Plan de test — PoC 0.1
 
+## Compatibilité inter-versions — prochaine tranche
+
+Avant l’alpha, ajouter des scénarios avec deux agents simulant des versions différentes :
+
+- annonce de la version applicative, du protocole et des capacités ;
+- négociation de la plus haute version commune sûre ;
+- compatibilité complète et compatibilité avec capacités limitées ;
+- refus explicite lorsqu’il n’existe aucune version commune ;
+- champ ou capacité inconnue ignoré sans interrompre la session ;
+- tentative de downgrade vers une version sous le minimum de sécurité refusée ;
+- affichage cohérent de l’état « compatible », « limité », « mise à jour recommandée » ou « incompatible ».
+
+Les tests de mise à jour LAN viendront ensuite : source explicitement autorisée, signature et hash valides, paquet modifié ou non signé refusé, downgrade refusé, confirmation obligatoire, téléchargement interrompu sans exécution partielle et absence de lancement automatique.
+
 ## Ce que le PoC doit démontrer
 
 1. Deux instances sur un même LAN se découvrent sans Internet.

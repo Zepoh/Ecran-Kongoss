@@ -44,6 +44,21 @@ Electron est une orientation de distribution Windows à expérimenter. Linux dev
 
 État : le jumelage local, la révocation, l’expiration des signaux et le blocage des signaux vers un pair non autorisé sont implémentés et couverts par les tests locaux. Les essais sur deux PC, la rotation de clé, les mises à jour signées et les tests d’abus restent à réaliser.
 
+## Phase 3 bis — Compatibilité inter-versions
+
+Cette phase doit être terminée avant l’alpha distribuable, car elle conditionne les mises à jour et les échanges entre installations conservées sur des versions différentes.
+
+- séparer version applicative, version de protocole et capacités ;
+- annoncer ces informations sur le LAN sans considérer l’annonce comme une preuve de confiance ;
+- négocier la plus haute version commune sûre et les capacités communes ;
+- afficher « compatible », « compatible avec limites », « mise à jour recommandée » ou « incompatible » ;
+- ignorer proprement les champs et capacités inconnus ;
+- définir une plage de rétrocompatibilité et un minimum de sécurité ;
+- empêcher les downgrades vers un protocole vulnérable ;
+- tester les combinaisons ancienne/nouvelle version avec des pairs simulés puis deux PC réels.
+
+L’ordre est volontaire : la compatibilité du protocole doit être stabilisée avant de distribuer une nouvelle version depuis le LAN.
+
 ## Phase 4 — Expérience métier
 
 - rendre les rôles émetteur et récepteur évidents ;
@@ -104,7 +119,20 @@ Le mode de débogage devra distinguer le test TCP de l’agent, la découverte U
 
 ## Phase 7 — Alpha contrôlée
 
-Livrer un installateur, un guide utilisateur, un guide de diagnostic, une matrice de compatibilité, une procédure de collecte volontaire des logs et une version Git identifiable. Aucun ajout d’audio, de Relay Mode ou d’AD Mode ne doit bloquer cette étape.
+Livrer un installateur signé, un guide utilisateur, un guide de diagnostic, une matrice de compatibilité, une procédure de collecte volontaire des logs et une version Git identifiable. Vérifier que les anciennes versions hors support affichent une incompatibilité compréhensible. Aucun ajout d’audio, de Relay Mode ou d’AD Mode ne doit bloquer cette étape.
+
+## Phase 7 bis — Mise à jour LAN vérifiée
+
+Après stabilisation de la compatibilité et de la chaîne de signature :
+
+- publier des métadonnées signées indiquant version, protocole, hash et exigences minimales ;
+- permettre à un PC explicitement autorisé de proposer un téléchargement depuis le LAN ;
+- télécharger d’abord dans un fichier temporaire, puis vérifier signature et hash ;
+- demander confirmation avant installation et conserver un retour arrière sûr ;
+- refuser tout paquet non signé, expiré, révoqué, modifié ou inférieur au minimum de sécurité ;
+- ne jamais lancer automatiquement un exécutable reçu du LAN.
+
+Cette phase n’est pas un prérequis pour le premier partage vidéo compatible ; elle vient après la négociation de protocole et la distribution Windows signée.
 
 ## Phase 8 — Actions avancées et compréhension du flux
 
