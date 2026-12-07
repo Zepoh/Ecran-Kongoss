@@ -18,6 +18,12 @@ Une modification importante doit augmenter au minimum le numéro mineur. La vers
 
 Chaque installateur Windows est généré après les tests et porte cette version dans son nom, par exemple `Écran-Kongoss Setup 0.2.0.exe`. Il ne faut pas renommer manuellement un ancien fichier : il faut modifier la version, reconstruire l’installateur et conserver le commit correspondant.
 
+## Version applicative et protocole réseau
+
+La version SemVer de l’application ne remplace pas la version du protocole. Toute évolution de découverte, de signalisation ou de négociation doit déclarer sa version de protocole, sa plage minimale/maximale acceptée et ses capacités optionnelles. Une application peut être rétrocompatible avec une autre version sans partager le même numéro applicatif ; la compatibilité effective est celle négociée par le protocole.
+
+La politique de support doit préciser les versions encore acceptées et le minimum de sécurité. Une mise à jour ne doit pas permettre un downgrade vers un protocole interdit. Toute modification de protocole exige un ADR, des tests inter-versions simulés et une mise à jour de la matrice de compatibilité.
+
 ## Branches
 
 - `main` : état intégrable et vérifié ;
