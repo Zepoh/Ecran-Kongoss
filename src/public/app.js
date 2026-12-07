@@ -72,6 +72,8 @@ const localShares = new Map();
 const peerNames = new Map();
 const peerRecords = new Map();
 const connectivityResults = new Map();
+const peerTcpEvidence = new Map();
+const webRtcSessionEvidence = new Map();
 const qualityMonitors = new Map();
 const outboundMonitors = new Map();
 const stoppingShares = new Set();
@@ -81,6 +83,7 @@ let peerListSignature = "";
 let activeCast = null;
 let diagnosticSignature = "";
 let refreshInFlight = false;
+let diagnosticRefreshTimer;
 let currentFlowView = "configuration";
 let flowViewTouched = false;
 let helpViewOpen = false;
@@ -128,6 +131,59 @@ function logActivity(event, details = {}) {
     keepalive: true,
     body: JSON.stringify({ event, details: { ...details, ...context } }),
   }).catch(() => {});
+}
+
+function scheduleDiagnosticsRefresh() {
+  clearTimeout(diagnosticRefreshTimer);
+  diagnosticRefreshTimer = setTimeout(() => {
+    diagnosticRefreshTimer = undefined;
+    refreshDiagnostics();
+  }, 220);
+}
+
+function recordPeerTcpEvidence(peerId, { ok, source, sessionId = null, latencyMs = null, error = null } = {}) {
+  const peer = peerRecords.get(peerId) || lastDiagnosticReport?.peers?.find((item) => item.id === peerId);
+  peerTcpEvidence.set(peerId, {
+    ok: Boolean(ok),
+    source: source || "signalisation TCP",
+    sessionId,
+    peerHost: peer?.host || null,
+    peerPort: peer?.port ?? null,
+    localAddress: lastDiagnosticReport?.selectedInterface?.address || identity?.host || null,
+    latencyMs,
+    error: error ? String(error).slice(0, 200) : null,
+    measuredAt: Date.now(),
+  });
+  scheduleDiagnosticsRefresh();
+}
+
+function recordWebRtcSessionEvidence(sessionId, updates = {}) {
+  const connection = connections.get(sessionId);
+  const previous = webRtcSessionEvidence.get(sessionId) || {};
+  webRtcSessionEvidence.set(sessionId, {
+    ...previous,
+    ...updates,
+    iceState: connection?.iceConnectionState || updates.iceState || previous.iceState || "new",
+    connectionState: connection?.connectionState || updates.connectionState || previous.connectionState || "new",
+    updatedAt: Date.now(),
+  });
+  scheduleDiagnosticsRefresh();
+}
+
+function clearWebRtcSessionEvidence(sessionId, { preserveFailure = false } = {}) {
+  const evidence = webRtcSessionEvidence.get(sessionId);
+  if (preserveFailure && evidence && !evidence.firstFrameConfirmed) {
+    webRtcSessionEvidence.set(sessionId, {
+      ...evidence,
+      phase: ["failed", "timeout"].includes(evidence.phase) ? evidence.phase : "failed",
+      failure: evidence.failure || "Session terminée avant la première image",
+      connectionState: "closed",
+      updatedAt: Date.now(),
+    });
+  } else {
+    webRtcSessionEvidence.delete(sessionId);
+  }
+  scheduleDiagnosticsRefresh();
 }
 
 function summarizeIceCandidate(candidate) {
@@ -339,7 +395,12 @@ function signal(toPeerId, sessionId, type, payload, metadata = {}) {
   return api("/api/signal", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ toPeerId, fromPeerId: identity.id, fromPeerName: identity.name, fromPeerHost: identity.host, fromPeerPort: identity.port, sessionId, type, payload, ...metadata }) })
     .then((result) => {
       if (type === "candidate") logActivity("ice-candidate-accepted-by-local-agent", { sessionId, toPeerId, delivery: result.delivered || null, ...summarizeIceCandidate(payload) });
+      else if (result.delivered === "remote") recordPeerTcpEvidence(toPeerId, { ok: true, source: `Signal ${type} envoyée`, sessionId });
       return result;
+    })
+    .catch((error) => {
+      if (type !== "candidate") recordPeerTcpEvidence(toPeerId, { ok: false, source: `Signal ${type}`, sessionId, error: error.message });
+      throw error;
     });
 }
 
@@ -386,6 +447,7 @@ async function startCasting() {
     const sourceDescription = describeCaptureSource(stream);
     activeCast = { sessionId, stream, sourceDescription, viewers: new Map(), stopping: false };
     await setCastState(true, sourceDescription);
+    scheduleDiagnosticsRefresh();
     const track = stream.getVideoTracks()[0];
     logActivity("cast-started", { role: "emitter", sessionId, source: sourceDescription, videoTrackCount: stream.getVideoTracks().length, ...describeVideoTrack(track) });
     for (const eventName of ["mute", "unmute", "ended"]) track?.addEventListener(eventName, () => {
@@ -398,6 +460,7 @@ async function startCasting() {
   } catch (error) {
     activeCast?.stream.getTracks().forEach((track) => track.stop());
     activeCast = null;
+    scheduleDiagnosticsRefresh();
     renderCastOverview();
     logActivity("cast-start-failed", { role: "emitter", sessionId, message: error.message || "Partage annulé" });
     setStatus(error.message || "Diffusion annulée", true);
@@ -412,6 +475,7 @@ async function stopCasting(reason = "user") {
   cast.stream.getTracks().forEach((track) => track.stop());
   activeCast = null;
   try { await setCastState(false); } catch (error) { logActivity("cast-state-update-failed", { active: false, message: error.message }); }
+  scheduleDiagnosticsRefresh();
   logActivity("cast-stopped", { role: "emitter", sessionId: cast.sessionId, reason });
   renderCastOverview();
   await refreshPeers();
@@ -568,6 +632,98 @@ function renderInterfaceSelection(report) {
   }
 }
 
+function applyRuntimeDiagnosticEvidence(report) {
+  const evidenceNow = Date.now();
+  for (const [sessionId, evidence] of webRtcSessionEvidence) {
+    const connection = connections.get(sessionId);
+    if ((!connection || connection.connectionState === "closed") && evidenceNow - evidence.updatedAt > 5 * 60 * 1000) {
+      webRtcSessionEvidence.delete(sessionId);
+    }
+  }
+  const steps = (report.steps || []).map((step) => ({ ...step }));
+  const tcpStep = steps.find((step) => step.id === "tcp");
+  const webrtcStep = steps.find((step) => step.id === "webrtc");
+  const reportPeers = report.peers || [];
+
+  if (tcpStep) {
+    const evidence = [...peerTcpEvidence.entries()].map(([peerId, item]) => {
+      const peer = reportPeers.find((candidate) => candidate.id === peerId) || peerRecords.get(peerId);
+      const connection = item.sessionId ? connections.get(item.sessionId) : null;
+      const activeSession = Boolean(connection && connection.connectionState !== "closed");
+      const samePeer = !item.peerHost || !peer?.host || (item.peerHost === peer.host && item.peerPort === peer.port);
+      const sameInterface = !item.localAddress || item.localAddress === report.selectedInterface?.address;
+      if (!samePeer || (!activeSession && (!peer || !sameInterface))) return null;
+      return { peerId, peer, item, activeSession };
+    }).filter(Boolean).sort((left, right) => Number(right.activeSession) - Number(left.activeSession) || right.item.measuredAt - left.item.measuredAt);
+    const selected = evidence[0];
+    const pendingPeer = reportPeers.map((peer) => ({ peer, result: connectivityResults.get(peer.id) }))
+      .filter((entry) => entry.result?.pending)
+      .sort((left, right) => (right.result.startedAt || 0) - (left.result.startedAt || 0))[0];
+    const pendingSupersedesSelected = pendingPeer && (!selected || (selected.peerId === pendingPeer.peer.id && pendingPeer.result.startedAt > selected.item.measuredAt));
+    if (pendingSupersedesSelected) {
+      tcpStep.status = "pending";
+      tcpStep.evidence = `Test TCP en cours avec ${pendingPeer.peer.name}`;
+      tcpStep.cause = "Le résultat du test ciblé est attendu.";
+    } else if (selected) {
+      const peerName = selected.peer?.name || peerLabel(selected.peerId);
+      tcpStep.status = selected.item.ok ? "ok" : "error";
+      tcpStep.evidence = selected.item.ok
+        ? `${selected.item.source} avec ${peerName}${selected.item.latencyMs != null ? ` · ${selected.item.latencyMs} ms` : ""}`
+        : `Échec ${selected.item.source} avec ${peerName}${selected.item.error ? ` · ${selected.item.error}` : ""}`;
+      tcpStep.cause = selected.item.ok ? null : "Vérifier l’accès TCP direct à l’agent de ce pair.";
+    } else {
+      tcpStep.status = "pending";
+      tcpStep.evidence = reportPeers.length ? "Test ciblé disponible sur chaque pair" : "Aucun pair à tester";
+      tcpStep.cause = reportPeers.length ? "Lancer le test TCP sur un pair précis ou démarrer une demande de partage." : "La découverte doit réussir avant le test TCP.";
+    }
+  }
+
+  if (webrtcStep) {
+    const sessions = [...webRtcSessionEvidence.entries()].map(([sessionId, item]) => {
+      const connection = connections.get(sessionId);
+      return { sessionId, item, connection, active: Boolean(connection && connection.connectionState !== "closed") };
+    });
+    const active = sessions.filter((session) => session.active).sort((left, right) => right.item.updatedAt - left.item.updatedAt);
+    const confirmed = active.find((session) => session.item.firstFrameConfirmed && session.connection.connectionState === "connected");
+    const recentFailure = sessions.filter((session) => !session.active && ["failed", "timeout"].includes(session.item.phase) && Date.now() - session.item.updatedAt < 5 * 60 * 1000).sort((left, right) => right.item.updatedAt - left.item.updatedAt)[0];
+    if (confirmed) {
+      const peerName = confirmed.item.peerName || peerLabel(confirmed.item.peerId);
+      webrtcStep.status = "ok";
+      webrtcStep.evidence = `Première image confirmée avec ${peerName}`;
+      webrtcStep.cause = null;
+    } else if (active.length) {
+      const session = active[0];
+      const peerName = session.item.peerName || peerLabel(session.item.peerId);
+      if (session.item.phase === "failed" || session.connection.iceConnectionState === "failed" || session.connection.connectionState === "failed") {
+        webrtcStep.status = "error";
+        webrtcStep.evidence = `Échec WebRTC avec ${peerName} · ICE ${session.connection.iceConnectionState}`;
+        webrtcStep.cause = "La connexion média n’a pas pu être établie.";
+      } else if (session.item.phase === "timeout" || ["connected", "completed", "disconnected"].includes(session.connection.iceConnectionState) || session.connection.connectionState === "disconnected") {
+        webrtcStep.status = "check";
+        const received = session.item.bytesReceived != null ? ` · ${session.item.bytesReceived} octet(s) reçu(s)` : "";
+        const decoded = session.item.framesDecoded != null ? ` · ${session.item.framesDecoded} image(s) décodée(s)` : "";
+        webrtcStep.evidence = `Session avec ${peerName} · ICE ${session.connection.iceConnectionState} · première image non confirmée${received}${decoded}`;
+        webrtcStep.cause = "Le transport média est établi ou interrompu, mais aucune première image n’a été confirmée; vérifier la piste et les compteurs vidéo.";
+      } else {
+        webrtcStep.status = "pending";
+        webrtcStep.evidence = `Négociation avec ${peerName} · ICE ${session.connection.iceConnectionState}`;
+        webrtcStep.cause = "Attente de la connexion média et de la première image.";
+      }
+    } else if (recentFailure) {
+      const peerName = recentFailure.item.peerName || peerLabel(recentFailure.item.peerId);
+      webrtcStep.status = "error";
+      webrtcStep.evidence = `Dernière session avec ${peerName} · ${recentFailure.item.failure || recentFailure.item.phase}`;
+      webrtcStep.cause = "La dernière tentative n’a pas confirmé la première image; relancer une session pour vérifier.";
+    } else {
+      webrtcStep.status = "pending";
+      webrtcStep.evidence = activeCast ? "Capture locale active · attente d’un spectateur et de sa première image" : "Aucune session WebRTC active";
+      webrtcStep.cause = "Un test TCP réussi ne suffit pas à valider le transport vidéo.";
+    }
+  }
+
+  return { ...report, steps };
+}
+
 function renderDiagnosticSummary(report) {
   lastDiagnosticReport = report;
   renderNetworkContext(report);
@@ -625,7 +781,7 @@ async function applyInterfaceSelection() {
 
 async function refreshDiagnostics({ manual = false } = {}) {
   try {
-    const report = await api("/api/diagnostics");
+    const report = applyRuntimeDiagnosticEvidence(await api("/api/diagnostics"));
     renderDiagnosticSummary(report);
     debugOutputEl.textContent = formatDiagnostics(report);
     const nextSignature = (report.steps || []).map((step) => `${step.id}:${step.status}:${step.evidence}:${step.cause || ""}`).join("|");
@@ -688,7 +844,10 @@ async function refreshAllNetwork() {
 }
 
 async function testConnectivity(peerId, { automatic = false, refreshBefore = true } = {}) {
-  connectivityResults.set(peerId, { pending: true, source: automatic ? "automatic" : "manual" });
+  const initialPeer = peerRecords.get(peerId) || lastDiagnosticReport?.peers?.find((peer) => peer.id === peerId);
+  const targetContext = { peerHost: initialPeer?.host || null, peerPort: initialPeer?.port ?? null, localAddress: lastDiagnosticReport?.selectedInterface?.address || identity?.host || null };
+  connectivityResults.set(peerId, { pending: true, startedAt: Date.now(), source: automatic ? "automatic" : "manual", ...targetContext });
+  scheduleDiagnosticsRefresh();
   if (refreshBefore) await refreshPeers({ autoTestNew: false });
   try {
     const response = await api("/api/connectivity-test", {
@@ -697,13 +856,15 @@ async function testConnectivity(peerId, { automatic = false, refreshBefore = tru
       body: JSON.stringify({ peerId }),
     });
     connectivityResults.set(peerId, response.ok
-      ? { ok: true, message: `Connectivité OK · ${response.latencyMs} ms`, latencyMs: response.latencyMs, source: automatic ? "automatic" : "manual", measuredAt: Date.now() }
-      : { ok: false, message: `Échec${response.latencyMs != null ? ` · ${response.latencyMs} ms` : ""} : ${response.error}`, latencyMs: response.latencyMs ?? null, source: automatic ? "automatic" : "manual", measuredAt: Date.now() });
+      ? { ok: true, message: `Connectivité OK · ${response.latencyMs} ms`, latencyMs: response.latencyMs, source: automatic ? "automatic" : "manual", measuredAt: Date.now(), ...targetContext }
+      : { ok: false, message: `Échec${response.latencyMs != null ? ` · ${response.latencyMs} ms` : ""} : ${response.error}`, latencyMs: response.latencyMs ?? null, source: automatic ? "automatic" : "manual", measuredAt: Date.now(), ...targetContext });
+    recordPeerTcpEvidence(peerId, { ok: response.ok, source: `Test TCP ${automatic ? "automatique" : "manuel"}`, latencyMs: response.latencyMs ?? null, error: response.error || null });
     logActivity("connectivity-test-requested", { peerId, ok: response.ok, latencyMs: response.latencyMs ?? null, automatic });
     await refreshPeers({ autoTestNew: false });
     if (!automatic) setStatus(response.ok ? `Connectivité avec ${peerLabel(peerId)} confirmée.` : `Connectivité avec ${peerLabel(peerId)} impossible.`, !response.ok);
   } catch (error) {
-    connectivityResults.set(peerId, { ok: false, message: `Test impossible : ${error.message}`, source: automatic ? "automatic" : "manual", measuredAt: Date.now() });
+    connectivityResults.set(peerId, { ok: false, message: `Test impossible : ${error.message}`, source: automatic ? "automatic" : "manual", measuredAt: Date.now(), ...targetContext });
+    recordPeerTcpEvidence(peerId, { ok: false, source: `Test TCP ${automatic ? "automatique" : "manuel"}`, error: error.message });
     await refreshPeers({ autoTestNew: false });
     if (!automatic) setStatus(`Test de connectivité impossible : ${error.message}`, true);
   }
@@ -718,6 +879,7 @@ async function setPeerTrust(peerId, action) {
     });
     logActivity(action === "revoke" ? "peer-revoked" : "peer-authorized", { peerId });
     await refreshPeers();
+    scheduleDiagnosticsRefresh();
     setStatus(action === "revoke" ? "Autorisation révoquée." : "Participant autorisé. Répétez l’action sur l’autre PC pour établir le jumelage.");
     return result;
   } catch (error) {
@@ -945,6 +1107,7 @@ function watchForRemoteVideoTrack(sessionId, peerId, connection) {
       transceivers,
       ...summarizeIceTransport(stats),
     });
+    recordWebRtcSessionEvidence(sessionId, { phase: "timeout", failure: "Aucune piste vidéo distante après 10 s" });
     setStatus(`Aucune piste vidéo distante après 10 s (${connection.iceConnectionState}, ${connection.connectionState}). Consultez les diagnostics réseau.`, connection.iceConnectionState !== "connected" && connection.iceConnectionState !== "completed");
   }, 10000);
 }
@@ -957,6 +1120,7 @@ function stopReceivedStream(sessionId, reason = "user", notifyPeer = true) {
   stopQualityMonitor(sessionId);
   connections.get(sessionId)?.close();
   connections.delete(sessionId);
+  clearWebRtcSessionEvidence(sessionId, { preserveFailure: reason === "connection-ended" });
   wrapper?.remove();
   updateStreamsVisibility();
   updateRole();
@@ -988,6 +1152,7 @@ function addStream(peerId, sessionId, stream) {
   const confirmRenderedFrame = (metadata = {}) => {
     if (firstFrameRendered) return;
     firstFrameRendered = true;
+    recordWebRtcSessionEvidence(sessionId, { phase: "first-frame", firstFrameConfirmed: true, frameWidth: video.videoWidth, frameHeight: video.videoHeight });
     setSessionState(sessionId, `Image décodée (${video.videoWidth}×${video.videoHeight}) — ${peerLabel(peerId)} confirme la lecture.`);
     logActivity("first-frame-rendered", { role: "receiver", sessionId, peerId, width: video.videoWidth, height: video.videoHeight, mediaTime: metadata.mediaTime ?? null, presentedFrames: metadata.presentedFrames ?? null });
     if (!receiverConfirmed) {
@@ -1030,6 +1195,7 @@ function addStream(peerId, sessionId, stream) {
     const tracks = videoTracks.map((track) => `${track.kind}:${track.readyState}:${track.muted ? "muted" : "live"}`).join(",");
     setSessionState(sessionId, message, true);
     logActivity("video-first-frame-timeout", { role: "receiver", sessionId, peerId, readyState: video.readyState, networkState: video.networkState, paused: video.paused, userPaused, videoWidth: video.videoWidth, videoHeight: video.videoHeight, connectionState: connection?.connectionState || "unknown", iceConnectionState: iceState, bytesReceived: inbound?.bytesReceived ?? null, packetsReceived: inbound?.packetsReceived ?? null, framesReceived: inbound?.framesReceived ?? null, framesDecoded: inbound?.framesDecoded ?? null, tracks, ...summarizeIceTransport(stats) });
+    recordWebRtcSessionEvidence(sessionId, { phase: "timeout", firstFrameConfirmed: false, failure: "Délai dépassé sans première image", bytesReceived: inbound?.bytesReceived ?? null, framesDecoded: inbound?.framesDecoded ?? null });
   }, 8000);
   video.onerror = () => {
     setSessionState(sessionId, "Erreur de lecture du flux vidéo.", true);
@@ -1097,6 +1263,7 @@ function stopLocalShare(sessionId, reason = "user", notifyPeer = true) {
   stopOutboundMonitor(sessionId);
   if (notifyPeer) signal(share.peerId, sessionId, "share-stopped", { reason }).catch(() => {});
   logActivity(share.viewer ? "viewer-session-stopped" : "share-stopped", { role: "emitter", sessionId, peerId: share.peerId, reason });
+  clearWebRtcSessionEvidence(sessionId, { preserveFailure: reason === "connection-ended" });
   if (share.stopTracks) share.stream.getTracks().forEach((track) => track.stop());
   share.connection.close();
   localShares.delete(sessionId);
@@ -1110,6 +1277,9 @@ function stopLocalShare(sessionId, reason = "user", notifyPeer = true) {
 function makeConnection(peerId, sessionId, role = "unknown") {
   const connection = new RTCPeerConnection({ iceServers: [] });
   connections.set(sessionId, connection);
+  const knownPeer = peerRecords.get(peerId) || lastDiagnosticReport?.peers?.find((peer) => peer.id === peerId);
+  webRtcSessionEvidence.set(sessionId, { peerId, peerName: knownPeer?.name || peerLabel(peerId), role, phase: "negotiating", firstFrameConfirmed: false, updatedAt: Date.now() });
+  scheduleDiagnosticsRefresh();
   if (!pendingCandidates.has(sessionId)) pendingCandidates.set(sessionId, []);
   let candidateCount = 0;
   connection.onicecandidate = ({ candidate }) => {
@@ -1127,6 +1297,11 @@ function makeConnection(peerId, sessionId, role = "unknown") {
   connection.onicegatheringstatechange = () => logActivity("ice-gathering-state-changed", { role, sessionId, peerId, state: connection.iceGatheringState, candidateCount });
   connection.oniceconnectionstatechange = () => {
     logActivity("ice-state-changed", { role, sessionId, peerId, state: connection.iceConnectionState });
+    const previousEvidence = webRtcSessionEvidence.get(sessionId);
+    recordWebRtcSessionEvidence(sessionId, {
+      phase: connection.iceConnectionState === "failed" ? "failed" : ["connected", "completed"].includes(connection.iceConnectionState) ? "ice-connected" : connection.iceConnectionState === "disconnected" ? "disconnected" : previousEvidence?.phase === "timeout" ? "timeout" : "negotiating",
+      failure: connection.iceConnectionState === "failed" ? "ICE échoué" : previousEvidence?.failure || null,
+    });
     if (["connected", "completed", "failed", "disconnected"].includes(connection.iceConnectionState)) {
       connection.getStats().then((stats) => logActivity("ice-transport-summary", {
         role,
@@ -1157,6 +1332,12 @@ function makeConnection(peerId, sessionId, role = "unknown") {
     };
     setSessionState(sessionId, stateMessages[connection.connectionState] || connection.connectionState, connection.connectionState === "failed");
     logActivity("connection-state-changed", { role, sessionId, peerId, state: connection.connectionState });
+    const previousEvidence = webRtcSessionEvidence.get(sessionId);
+    const preserveFailure = connection.connectionState === "closed" && ["failed", "timeout"].includes(previousEvidence?.phase);
+    recordWebRtcSessionEvidence(sessionId, {
+      phase: connection.connectionState === "failed" ? "failed" : preserveFailure ? previousEvidence.phase : connection.connectionState === "connected" ? (previousEvidence?.firstFrameConfirmed ? "first-frame" : "connected") : connection.connectionState,
+      failure: connection.connectionState === "failed" ? "Connexion WebRTC échouée" : previousEvidence?.failure || null,
+    });
     if (["failed", "closed"].includes(connection.connectionState)) {
       setQualityState(sessionId, "Qualité réseau : session terminée.", true);
       stopQualityMonitor(sessionId);
@@ -1167,6 +1348,7 @@ function makeConnection(peerId, sessionId, role = "unknown") {
   };
   connection.ontrack = ({ streams, track }) => {
     logActivity("remote-video-track-received", { role, sessionId, peerId, kind: track?.kind || null, trackId: track?.id || null, readyState: track?.readyState || null, muted: track?.muted ?? null, streamCount: streams?.length || 0 });
+    recordWebRtcSessionEvidence(sessionId, { remoteTrackReceived: true });
     const remoteStream = streams?.[0] || (track ? new MediaStream([track]) : null);
     if (remoteStream && !document.querySelector(`[data-stream="${CSS.escape(sessionId)}"]`)) addStream(peerId, sessionId, remoteStream);
   };
@@ -1195,6 +1377,7 @@ async function requestStream(peerId) {
   } catch (error) {
     pendingViewerRequests.delete(peerId);
     await refreshPeers();
+    scheduleDiagnosticsRefresh();
     logActivity("stream-request-failed", { role: "receiver", sessionId, peerId, message: error.message || "Demande annulée" });
     setStatus(error.message || "Partage annulé", true);
   }
@@ -1224,6 +1407,7 @@ async function acceptCastRequest(sessionId, request) {
   } catch (error) {
     connections.get(sessionId)?.close();
     connections.delete(sessionId);
+    recordWebRtcSessionEvidence(sessionId, { phase: "failed", failure: error.message || "Échec de création de l’offre" });
     logActivity("stream-request-accept-failed", { role: "emitter", sessionId, peerId: request.fromPeerId, message: error.message });
     setStatus(`Impossible d’accepter ${peerLabel(request.fromPeerId)} : ${error.message}`, true);
   }
@@ -1233,6 +1417,7 @@ async function rejectCastRequest(sessionId, request, reason = "Refusé par l’�
   castRequests.delete(sessionId);
   renderRequests();
   logActivity("stream-request-rejected", { role: "emitter", sessionId, peerId: request.fromPeerId, reason });
+  scheduleDiagnosticsRefresh();
   signal(request.fromPeerId, sessionId, "stream-request-rejected", { reason }).catch(() => {});
 }
 
@@ -1257,6 +1442,7 @@ function renderRequests() {
       logActivity("share-request-rejected", { role: "receiver", sessionId, peerId: request.fromPeerId });
       requests.delete(sessionId);
       renderRequests();
+      scheduleDiagnosticsRefresh();
     };
     requestsEl.append(row);
   }
@@ -1281,6 +1467,7 @@ async function acceptRequest(sessionId, request) {
     watchForRemoteVideoTrack(sessionId, request.fromPeerId, connection);
     setStatus(`Consultation de ${peerLabel(request.fromPeerId)} en cours.`);
   } catch (error) {
+    recordWebRtcSessionEvidence(sessionId, { phase: "failed", failure: error.message || "Échec de création de la réponse" });
     logActivity("share-accept-failed", { role: "receiver", sessionId, peerId: request.fromPeerId, message: error.message });
     setStatus(error.message, true);
   }
@@ -1288,6 +1475,7 @@ async function acceptRequest(sessionId, request) {
 
 async function handleSignal(message) {
   if (message.fromPeerName) peerNames.set(message.fromPeerId, message.fromPeerName);
+  if (message.type !== "candidate") recordPeerTcpEvidence(message.fromPeerId, { ok: true, source: `Signal ${message.type} reçue`, sessionId: message.sessionId });
   if (message.type === "stream-request") {
     if (!activeCast) {
       signal(message.fromPeerId, message.sessionId, "stream-request-rejected", { reason: "Aucune diffusion active." }).catch(() => {});
@@ -1303,6 +1491,7 @@ async function handleSignal(message) {
     pendingViewerRequests.delete(message.fromPeerId);
     logActivity("stream-request-rejected", { role: "receiver", sessionId: message.sessionId, peerId: message.fromPeerId, reason: message.payload?.reason || "Refusé" });
     await refreshPeers();
+    scheduleDiagnosticsRefresh();
     setStatus(`${peerLabel(message.fromPeerId)} a refusé la demande de consultation.`, true);
     return;
   }
@@ -1336,6 +1525,7 @@ async function handleSignal(message) {
     }
     pendingCandidates.set(message.sessionId, []);
   } else if (message.type === "stream-started") {
+    recordWebRtcSessionEvidence(message.sessionId, { phase: "first-frame", firstFrameConfirmed: true });
     setSessionState(message.sessionId, `Image reçue par ${peerLabel(message.fromPeerId)}.`);
     setStatus(`${peerLabel(message.fromPeerId)} reçoit maintenant l’image.`);
   } else if (message.type === "share-stopped") {
@@ -1471,6 +1661,7 @@ async function refreshPeers({ autoTestNew = true } = {}) {
     if (nextSignature !== peerListSignature) {
       peerListSignature = nextSignature;
       logActivity("peer-list-changed", { count: remotePeers.length, peers: remotePeers.map((peer) => `${peer.name}@${peer.host}:${peer.port}`).join(", ") });
+      scheduleDiagnosticsRefresh();
     }
     renderPeerList(remotePeers);
     renderAvailableCasts(remotePeers);

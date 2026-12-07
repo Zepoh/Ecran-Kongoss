@@ -350,7 +350,7 @@ async function readWindowsNetworkProfile(interfaceName) {
   const unavailable = { networkProfileAvailable: false, networkProfileName: null, networkCategory: null, ipv4Connectivity: null };
   if (process.platform !== "win32") return unavailable;
   try {
-    const command = "$ErrorActionPreference = 'Stop'; Get-NetConnectionProfile | Select-Object Name,InterfaceAlias,IPv4Connectivity,NetworkCategory | ConvertTo-Json -Compress";
+    const command = "$ErrorActionPreference = 'Stop'; Get-NetConnectionProfile | ForEach-Object { [pscustomobject]@{ Name = [string]$_.Name; InterfaceAlias = [string]$_.InterfaceAlias; IPv4Connectivity = [string]$_.IPv4Connectivity; NetworkCategory = [string]$_.NetworkCategory } } | ConvertTo-Json -Compress";
     const { stdout } = await execFileAsync("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", command], { timeout: 2500, windowsHide: true, maxBuffer: 256 * 1024 });
     const parsed = JSON.parse(String(stdout || "null"));
     const profiles = (Array.isArray(parsed) ? parsed : parsed ? [parsed] : []).filter((profile) => profile && typeof profile === "object");

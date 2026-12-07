@@ -4,9 +4,9 @@
 
 - Dépôt : https://github.com/Zepoh/Ecran-Kongoss
 - Dossier : `D:\Projets\ecran-kongoss-developpement`.
-- Version de cette livraison : **0.5.5**.
-- Installeur local : `dist\Écran-Kongoss Setup 0.5.5.exe` (les artefacts dist sont ignorés par Git ; un git pull ne les télécharge pas).
-- Branche de travail de cette tranche : `codex/webrtc-session-diagnostics` ; branche d’intégration : `codex/fix-ssid-retrieval`.
+- Version de cette livraison : **0.5.6**.
+- Installeur local : `dist\Écran-Kongoss Setup 0.5.6.exe` (les artefacts dist sont ignorés par Git ; un git pull ne les télécharge pas).
+- Branche de travail de cette tranche : `codex/live-diagnostic-state-refresh` ; branche d’intégration : `codex/fix-ssid-retrieval`.
 - Branche précédente : `codex/manual-network-interface-selection`.
 - Préserver le dossier non suivi `test utilisateur/` : il appartient à l’utilisateur.
 
@@ -60,17 +60,20 @@ La version 0.5.4 aligne les commandes de chaque participant découvert selon la 
 
 La version 0.5.5 ajoute un pont IPC sécurisé vers la fenêtre Electron pour le vrai plein écran Windows, tout en gardant le secours intégré au lecteur. La reprise de lecture marque son intention avant l’événement `playing`, ce qui évite une course d’état. Les diagnostics enregistrent désormais les candidats ICE générés, soumis et relayés, l’état du transport choisi, la piste capturée et les compteurs vidéo émis/reçus/décodés. Les détails réseau incluent le SSID de l’interface Wi-Fi, la catégorie de profil Windows, la route et l’interface locale. Le journal PC B contient une session réussie le 6 décembre sur `192.168.1.135` : ICE connecté et première image en 1920×1200. Pour l’échec du 7 décembre, PC B est sur `172.21.253.80`, PC A sur `172.21.253.2`, les sondes TCP de l’agent répondent en 31–320 ms, l’offre et la réponse sont relayées et PC B rassemble deux candidats ICE locaux. Après cela, le journal ne montre aucun passage ICE à `checking`/`connected` ni première image. La plage d’adresses différente concorde avec un changement de réseau; l’ancien journal ne suit pas les candidats distants ni l’encodage sur PC A, donc ne permet pas d’identifier si la signalisation ICE, le filtrage UDP ou l’émission est en cause.
 
+Le 7 décembre, l’utilisateur a confirmé qu’un partage vidéo fonctionne maintenant sur le réseau courant, avec une image reçue et un spectateur connecté. La version 0.5.6 rend les contrôles TCP et WebRTC dynamiques : ils utilisent les tests ciblés, les signaux réellement livrés, les états ICE/connexion, l’arrivée de la piste et la confirmation de la première image. Les états se rafraîchissent après changement d’interface, découverte, autorisation/révocation, test TCP, demande/acceptation/refus, démarrage/arrêt, échec et première image. ICE établi sans image est affiché « À vérifier » ; après un arrêt normal, WebRTC revient à « En attente ». La lecture du profil réseau Windows convertit également explicitement ses valeurs enum en texte pour éviter les champs `null` du journal.
+
 La règle d’installation existante couvre TCP 47890 et UDP 47891 sur le profil privé. Elle n’ouvre pas de plage UDP média WebRTC. C’est une piste à examiner si les nouveaux journaux montrent un échec ICE ; aucun changement de pare-feu n’a été fait dans 0.5.5.
 
 ## Vérifications et limites
 
 - `npm test` couvre syntaxe, smoke, protocole de diffusion, cycle agent, script installateur, profils/logs et assertions structurelles UI.
 - Pour 0.5.4, `npm test`, `npm run ui-test` et `npm run visual-test` passent. Le test visuel exécute les fonctions d’affichage de production sur sept états et six largeurs (1440, 1280, 1024, 900, 680, 390), avec polices et SVG locaux ; captures dans work/ui-review-0.5.4/. Il vérifie les allers-retours entre les étapes et l’aide, l’état plein écran natif/secours simulé et la conservation des pistes vidéo simulées.
-- La livraison 0.5.5 a été préparée à partir des journaux PC B ; aucune exécution de tests ni validation plein écran/WebRTC en conditions réelles n’est revendiquée dans cette tranche.
+- La livraison 0.5.5 a été préparée à partir des journaux PC B ; aucune exécution de tests dans le dépôt n’est revendiquée pour cette tranche. L’utilisateur a confirmé un partage réel après cette livraison.
+- Pour 0.5.6, les contrôles sont liés aux transitions réellement observées dans chaque instance. La nouvelle version doit encore être installée pour confirmer sur les deux PC que l’écran se met à jour aux moments attendus.
 - `npm run desktop-lifecycle-test` vérifie les courses à la réouverture ; `electron test/desktop-smoke.cjs` démarre puis ferme le vrai main Electron avec un profil et des ports isolés.
 - `npm run package:windows` génère l’installeur NSIS local.
 - Les captures vérifient la disposition, pas les états d’une session réseau réelle.
-- L’utilisateur a confirmé un partage réel Windows–Windows sur un premier scénario. Le test du 7 décembre échoue sur un autre réseau : les deux PC se découvrent et le TCP agent répond, mais le PC B ne reçoit aucune image. Installer 0.5.5 sur les deux PC et comparer les journaux de la même session. L’ouverture du vrai plein écran Windows et la reprise restent à confirmer après l’installation.
+- L’utilisateur a confirmé un partage réel Windows–Windows sur plusieurs essais, dont un partage réussi sur le réseau du travail le 7 décembre. Ne pas généraliser ce succès à tous les réseaux. Après installation de 0.5.6, vérifier les contrôles TCP et WebRTC pendant un partage actif puis après son arrêt. L’ouverture du vrai plein écran Windows et la reprise restent à confirmer après installation.
 - Le paquet n’est pas signé. La mesure mémoire, les tests Linux, le fonctionnement hors Internet reproductible et le durcissement sécurité restent dans la feuille de route.
 
 ## Règles de travail
