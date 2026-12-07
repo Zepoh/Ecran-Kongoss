@@ -44,6 +44,7 @@ const flowStepEls = [...document.querySelectorAll("[data-flow-step]")];
 const flowSectionEls = [...document.querySelectorAll("[data-flow-section]")];
 const peerSearchEl = document.querySelector("#peer-search");
 const discoveryCountEl = document.querySelector("#discovery-count");
+const localAddressEl = document.querySelector("#local-address");
 const diagnosticSummaryEl = document.querySelector("#diagnostic-summary");
 const availableCastsEl = document.querySelector("#available-casts");
 const availableCastsCountEl = document.querySelector("#available-casts-count");
@@ -590,6 +591,28 @@ document.addEventListener("fullscreenchange", () => {
     }
     setFullscreenButtonState(wrapper);
   }
+});
+
+function activeStreamWrapper() {
+  return document.querySelector("[data-stream].fullscreen-fallback")
+    || document.fullscreenElement?.closest?.("[data-stream]")
+    || [...document.querySelectorAll("[data-stream]")].find((wrapper) => wrapper.dataset.fullscreenApp === "true")
+    || null;
+}
+
+document.addEventListener("keydown", (event) => {
+  const wrapper = activeStreamWrapper();
+  if (!wrapper) return;
+  if (event.key === "Escape") {
+    if (wrapper.classList.contains("fullscreen-fallback") || wrapper.dataset.fullscreenApp === "true" || document.fullscreenElement) {
+      event.preventDefault();
+      wrapper.querySelector("[data-fullscreen]")?.click();
+    }
+    return;
+  }
+  if (event.code !== "Space" || ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) return;
+  event.preventDefault();
+  wrapper.querySelector("[data-pause]")?.click();
 });
 
 const diagnosticStatusLabels = { ok: "OK", check: "À vérifier", pending: "En attente", error: "Échec" };
@@ -1844,6 +1867,7 @@ async function init() {
   nameEl.value = identity.name;
   if (identityNameEl) identityNameEl.textContent = identity.name;
   if (appVersionEl) appVersionEl.textContent = `v${identity.version || "inconnue"}`;
+  if (localAddressEl) localAddressEl.textContent = identity.host || "Adresse indisponible";
   document.title = `Écran-Kongoss · v${identity.version || "inconnue"}`;
   renderCastOverview();
   await Promise.all([refreshPeers(), refreshDiagnostics()]);
