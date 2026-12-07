@@ -72,7 +72,7 @@ La règle d’installation existante couvre TCP 47890 et UDP 47891 sur le profil
 - Pour 0.5.4, `npm test`, `npm run ui-test` et `npm run visual-test` passent. Le test visuel exécute les fonctions d’affichage de production sur sept états et six largeurs (1440, 1280, 1024, 900, 680, 390), avec polices et SVG locaux ; captures dans work/ui-review-0.5.4/. Il vérifie les allers-retours entre les étapes et l’aide, l’état plein écran natif/secours simulé et la conservation des pistes vidéo simulées.
 - La livraison 0.5.5 a été préparée à partir des journaux PC B ; aucune exécution de tests dans le dépôt n’est revendiquée pour cette tranche. L’utilisateur a confirmé un partage réel après cette livraison.
 - Pour 0.5.6, les contrôles sont liés aux transitions réellement observées dans chaque instance. La nouvelle version doit encore être installée pour confirmer sur les deux PC que l’écran se met à jour aux moments attendus.
-- Pour 0.5.7, l’aperçu de l’icône a été vérifié en petit format et l’installateur doit être inspecté après génération. Aucun test automatisé n’est ajouté ou lancé dans cette tranche.
+- Pour 0.5.7, l’aperçu de l’icône a été vérifié à 16, 24 et 32 px. La version présente dans `app.asar`, la présence exacte du PNG/SVG et l’icône 32×32 intégrée à l’exécutable Windows ont été vérifiées. Aucun test automatisé n’est ajouté ou lancé dans cette tranche.
 - `npm run desktop-lifecycle-test` vérifie les courses à la réouverture ; `electron test/desktop-smoke.cjs` démarre puis ferme le vrai main Electron avec un profil et des ports isolés.
 - `npm run package:windows` génère l’installeur NSIS local.
 - Les captures vérifient la disposition, pas les états d’une session réseau réelle.
