@@ -73,6 +73,7 @@ const peerNames = new Map();
 const peerRecords = new Map();
 const connectivityResults = new Map();
 const qualityMonitors = new Map();
+const outboundMonitors = new Map();
 const stoppingShares = new Set();
 let debugTimer;
 let identity;
@@ -103,12 +104,72 @@ async function api(path, options) {
 
 function logActivity(event, details = {}) {
   if (!identity) return;
+  const includeNetwork = /^(stream-|share-|offer-|answer-|ice-|connection-|remote-video-|first-frame|video-|outbound-video-|connectivity-test|network-diagnostics-|network-interface-|cast-|capture-|local-video-|viewer-)/.test(event);
+  const report = lastDiagnosticReport;
+  const selected = report?.selectedInterface;
+  const context = includeNetwork ? {
+    localInterface: selected?.name || null,
+    localAddress: selected?.address || identity.host || null,
+    localNetmask: selected?.netmask || null,
+    networkType: report?.network?.linkType || null,
+    networkSsid: report?.network?.ssid || null,
+    networkCategory: report?.network?.networkCategory || null,
+    ipv4Connectivity: report?.network?.ipv4Connectivity || null,
+    networkProfileAvailable: report?.network?.networkProfileAvailable ?? null,
+    networkProfileError: report?.network?.networkProfileError || null,
+    interfaceMode: report?.interfaceSelection?.mode || null,
+    routeMetric: selected?.routeMetric ?? null,
+    defaultGateway: selected?.defaultGateway || null,
+    diagnosticAt: report?.generatedAt || null,
+  } : {};
   fetch("/api/logs", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     keepalive: true,
-    body: JSON.stringify({ event, details }),
+    body: JSON.stringify({ event, details: { ...details, ...context } }),
   }).catch(() => {});
+}
+
+function summarizeIceCandidate(candidate) {
+  const fields = String(candidate?.candidate || "").trim().split(/\s+/);
+  const typeIndex = fields.indexOf("typ");
+  const tcpTypeIndex = fields.indexOf("tcptype");
+  const relatedAddressIndex = fields.indexOf("raddr");
+  const relatedPortIndex = fields.indexOf("rport");
+  return {
+    candidateType: candidate?.type || (typeIndex >= 0 ? fields[typeIndex + 1] : null),
+    protocol: candidate?.protocol || fields[2] || null,
+    address: candidate?.address || fields[4] || null,
+    port: candidate?.port || (Number(fields[5]) || null),
+    tcpType: candidate?.tcpType || (tcpTypeIndex >= 0 ? fields[tcpTypeIndex + 1] : null),
+    relatedAddress: candidate?.relatedAddress || (relatedAddressIndex >= 0 ? fields[relatedAddressIndex + 1] : null),
+    relatedPort: candidate?.relatedPort || (relatedPortIndex >= 0 ? Number(fields[relatedPortIndex + 1]) || null : null),
+  };
+}
+
+function summarizeIceTransport(stats) {
+  const pairs = [];
+  stats?.forEach?.((stat) => {
+    if (stat.type === "candidate-pair") pairs.push(stat);
+  });
+  const pair = pairs.find((item) => item.selected)
+    || pairs.find((item) => item.nominated && item.state === "succeeded")
+    || pairs.find((item) => item.state === "succeeded");
+  if (!pair) return { candidatePairState: pairs.map((item) => item.state).filter(Boolean).join(",") || null };
+  const local = stats.get(pair.localCandidateId);
+  const remote = stats.get(pair.remoteCandidateId);
+  return {
+    candidatePairState: pair.state || null,
+    candidatePairRttMs: pair.currentRoundTripTime != null ? Math.round(pair.currentRoundTripTime * 1000) : null,
+    localCandidateType: local?.candidateType || null,
+    localCandidateProtocol: local?.protocol || null,
+    localCandidateAddress: local?.address || local?.ip || null,
+    localCandidatePort: local?.port ?? null,
+    remoteCandidateType: remote?.candidateType || null,
+    remoteCandidateProtocol: remote?.protocol || null,
+    remoteCandidateAddress: remote?.address || remote?.ip || null,
+    remoteCandidatePort: remote?.port ?? null,
+  };
 }
 
 function setStatus(message, error = false) {
@@ -275,7 +336,11 @@ function renderCastOverview() {
 
 function signal(toPeerId, sessionId, type, payload, metadata = {}) {
   if (type !== "candidate") logActivity("signal-sent", { type, sessionId, toPeerId });
-  return api("/api/signal", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ toPeerId, fromPeerId: identity.id, fromPeerName: identity.name, fromPeerHost: identity.host, fromPeerPort: identity.port, sessionId, type, payload, ...metadata }) });
+  return api("/api/signal", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ toPeerId, fromPeerId: identity.id, fromPeerName: identity.name, fromPeerHost: identity.host, fromPeerPort: identity.port, sessionId, type, payload, ...metadata }) })
+    .then((result) => {
+      if (type === "candidate") logActivity("ice-candidate-accepted-by-local-agent", { sessionId, toPeerId, delivery: result.delivered || null, ...summarizeIceCandidate(payload) });
+      return result;
+    });
 }
 
 function describeCaptureSource(stream) {
@@ -284,6 +349,19 @@ function describeCaptureSource(stream) {
   const surface = { monitor: "Écran", window: "Fenêtre", browser: "Onglet du navigateur" }[settings.displaySurface] || "Source vidéo";
   const label = track?.label?.trim();
   return label ? `${surface} — ${label.slice(0, 140)}` : `${surface} — libellé non fourni par le navigateur`;
+}
+
+function describeVideoTrack(track) {
+  const settings = track?.getSettings?.() || {};
+  return {
+    trackState: track?.readyState || null,
+    trackEnabled: track?.enabled ?? null,
+    trackMuted: track?.muted ?? null,
+    captureWidth: settings.width ?? null,
+    captureHeight: settings.height ?? null,
+    captureFrameRate: settings.frameRate ?? null,
+    captureSurface: settings.displaySurface || null,
+  };
 }
 
 function peerLabel(peerId) {
@@ -308,9 +386,12 @@ async function startCasting() {
     const sourceDescription = describeCaptureSource(stream);
     activeCast = { sessionId, stream, sourceDescription, viewers: new Map(), stopping: false };
     await setCastState(true, sourceDescription);
-    logActivity("cast-started", { role: "emitter", sessionId, source: sourceDescription });
     const track = stream.getVideoTracks()[0];
-    track?.addEventListener("ended", () => stopCasting("native-browser-stop"), { once: true });
+    logActivity("cast-started", { role: "emitter", sessionId, source: sourceDescription, videoTrackCount: stream.getVideoTracks().length, ...describeVideoTrack(track) });
+    for (const eventName of ["mute", "unmute", "ended"]) track?.addEventListener(eventName, () => {
+      logActivity("capture-track-state", { role: "emitter", sessionId, change: eventName, ...describeVideoTrack(track) });
+      if (eventName === "ended") stopCasting("native-browser-stop");
+    }, { once: eventName === "ended" });
     renderCastOverview();
     await refreshPeers();
     setStatus("Diffusion disponible. En attente de demandes de consultation.");
@@ -340,7 +421,7 @@ async function stopCasting(reason = "user") {
 function setFullscreenButtonState(wrapper) {
   const button = wrapper.querySelector("[data-fullscreen]");
   if (!button) return;
-  const active = wrapper.classList.contains("fullscreen-fallback") || wrapper.dataset.fullscreenNative === "true";
+  const active = wrapper.classList.contains("fullscreen-fallback") || wrapper.dataset.fullscreenNative === "true" || wrapper.dataset.fullscreenApp === "true";
   button.textContent = active ? "Quitter le plein écran" : "⛶ Plein écran";
   button.setAttribute("aria-pressed", String(active));
 }
@@ -351,18 +432,46 @@ async function toggleFullscreen(video, wrapper) {
     const player = wrapper.querySelector(".stream-player");
     const nativeActive = document.fullscreenElement === video || document.fullscreenElement === wrapper || document.fullscreenElement === player;
     const fallbackActive = wrapper.classList.contains("fullscreen-fallback");
-    if (nativeActive || fallbackActive) {
+    const appFullscreenActive = wrapper.dataset.fullscreenApp === "true";
+    const shell = window.ecranKongossShell;
+    if (nativeActive || fallbackActive || appFullscreenActive) {
+      if (appFullscreenActive && shell?.setFullscreen) {
+        try { await shell.setFullscreen(false); }
+        catch (error) { logActivity("fullscreen-app-window-exit-failed", { ...fullscreenDetails(wrapper), message: error.message || "Commande Electron échouée" }); }
+      }
       if (document.fullscreenElement && document.exitFullscreen) await document.exitFullscreen();
       wrapper.classList.remove("fullscreen-fallback");
       wrapper.dataset.fullscreenNative = "false";
+      wrapper.dataset.fullscreenApp = "false";
       setFullscreenButtonState(wrapper);
-      logActivity("fullscreen-exited-fallback", fullscreenDetails(wrapper));
+      logActivity("fullscreen-exited", { ...fullscreenDetails(wrapper), mode: appFullscreenActive ? "electron-window" : nativeActive ? "document-api" : "embedded" });
       return;
+    }
+    wrapper.classList.add("fullscreen-fallback");
+    wrapper.dataset.fullscreenNative = "false";
+    wrapper.dataset.fullscreenApp = "false";
+    setFullscreenButtonState(wrapper);
+    logActivity("fullscreen-fallback-entered", fullscreenDetails(wrapper));
+    if (shell?.setFullscreen) {
+      try {
+        const result = await shell.setFullscreen(true);
+        if (result?.ok && result.fullscreen) {
+          wrapper.dataset.fullscreenApp = "true";
+          setFullscreenButtonState(wrapper);
+          logActivity("fullscreen-entered-app-window", { ...fullscreenDetails(wrapper), mode: "electron-window" });
+          return;
+        }
+        logActivity("fullscreen-app-window-rejected", { ...fullscreenDetails(wrapper), reason: "Electron n’a pas confirmé le plein écran." });
+      } catch (error) {
+        logActivity("fullscreen-app-window-failed", { ...fullscreenDetails(wrapper), message: error.message || "Commande Electron échouée" });
+      }
     }
     const requestFullscreen = player.requestFullscreen || player.webkitRequestFullscreen || player.mozRequestFullScreen;
     if (!requestFullscreen) throw new Error("API native indisponible");
     await requestFullscreen.call(player);
+    wrapper.classList.remove("fullscreen-fallback");
     wrapper.dataset.fullscreenNative = "true";
+    wrapper.dataset.fullscreenApp = "false";
     setFullscreenButtonState(wrapper);
     logActivity("fullscreen-entered-native", fullscreenDetails(wrapper));
   } catch (error) {
@@ -370,7 +479,9 @@ async function toggleFullscreen(video, wrapper) {
     try {
       if (wrapper.requestFullscreen) {
         await wrapper.requestFullscreen();
+        wrapper.classList.remove("fullscreen-fallback");
         wrapper.dataset.fullscreenNative = "true";
+        wrapper.dataset.fullscreenApp = "false";
         setFullscreenButtonState(wrapper);
         logActivity("fullscreen-entered-native", { ...fullscreenDetails(wrapper), target: "stream-wrapper" });
         return;
@@ -419,6 +530,7 @@ function formatDiagnostics(report) {
     `Généré : ${report.generatedAt}`,
     `PC local : ${report.local.name} · ${report.local.host}:${report.local.port}`,
     `Réseau local : ${network.linkType || "inconnu"} · ${report.selectedInterface.name} · ${report.selectedInterface.address}/${report.selectedInterface.netmask}${network.ssid ? ` · SSID ${network.ssid}` : ""}`,
+    `Profil réseau Windows : ${network.networkCategory || "indisponible"}${network.ipv4Connectivity ? ` · IPv4 ${network.ipv4Connectivity}` : ""}${network.networkProfileError ? ` · lecture ${network.networkProfileError}` : ""}`,
     `Sélection interface : ${selection.mode || "automatic"} · route par défaut ${report.selectedInterface.routeMetric ?? "non détectée"}`,
     `Ports : TCP ${report.local.port} · UDP découverte ${report.local.discoveryPort}`,
     `Découverte : ${report.discovery?.sentCount || 0} annonce(s) envoyée(s) · ${report.discovery?.receivedCount || 0} reçue(s) · dernières réception/envoi : ${report.discovery?.lastReceivedAt || "aucune"} / ${report.discovery?.lastSentAt || "aucun"}`,
@@ -638,9 +750,14 @@ function formatBitrate(bitsPerSecond) {
 }
 
 function startQualityMonitor(sessionId, connection) {
+  if (!connection) return;
   let previous;
   let stopped = false;
   let lastLoggedAt = 0;
+  let noInboundSince = Date.now();
+  let missingInboundReported = false;
+  let noBytesSince;
+  let stalledVideoReported = false;
 
   const poll = async () => {
     if (stopped) return;
@@ -654,8 +771,30 @@ function startQualityMonitor(sessionId, connection) {
       });
 
       if (!inbound) {
-        setQualityState(sessionId, "Qualité réseau : mesure en cours…");
+        const waitingMs = Date.now() - noInboundSince;
+        const noInboundMessage = ["failed", "disconnected"].includes(connection.iceConnectionState)
+          ? `Transport WebRTC non établi (ICE ${connection.iceConnectionState}) · vérifier UDP et les règles réseau.`
+          : connection.iceConnectionState === "connected" || connection.iceConnectionState === "completed"
+            ? "Transport WebRTC connecté, aucune piste vidéo mesurable · vérifier l’émission."
+            : `Mesure en attente (ICE ${connection.iceConnectionState})…`;
+        setQualityState(sessionId, waitingMs > 6000 ? noInboundMessage : "Qualité réseau : mesure en cours…", waitingMs > 6000);
+        if (waitingMs > 6000 && !missingInboundReported) {
+          missingInboundReported = true;
+          const receivers = connection.getReceivers().map((receiver) => receiver.track).filter(Boolean).map((track) => `${track.kind}:${track.readyState}:${track.muted ? "muted" : "live"}`).join(",") || "aucun récepteur vidéo";
+          logActivity("video-inbound-stats-missing", { role: "receiver", sessionId, connectionState: connection.connectionState, iceConnectionState: connection.iceConnectionState, waitingMs, receivers, ...summarizeIceTransport(report) });
+        }
       } else {
+        noInboundSince = Date.now();
+        const videoBytes = inbound.bytesReceived || 0;
+        if (videoBytes > 0) { noBytesSince = undefined; stalledVideoReported = false; }
+        else {
+          noBytesSince ??= Date.now();
+          if (!stalledVideoReported && Date.now() - noBytesSince > 6000) {
+            stalledVideoReported = true;
+            logActivity("video-inbound-stalled", { role: "receiver", sessionId, connectionState: connection.connectionState, iceConnectionState: connection.iceConnectionState, bytesReceived: videoBytes, packetsReceived: inbound.packetsReceived || 0, framesReceived: inbound.framesReceived ?? null, framesDecoded: inbound.framesDecoded ?? null, ...summarizeIceTransport(report) });
+            setQualityState(sessionId, "Canal vidéo établi sans données entrantes : vérifier le réseau UDP et l’émetteur.", true);
+          }
+        }
         const now = Date.now();
         const elapsedSeconds = previous ? Math.max((now - previous.time) / 1000, 0.001) : 0;
         const bytesDelta = previous ? Math.max((inbound.bytesReceived || 0) - previous.bytesReceived, 0) : 0;
@@ -682,6 +821,13 @@ function startQualityMonitor(sessionId, connection) {
             width: inbound.frameWidth || null,
             height: inbound.frameHeight || null,
             framesDropped: inbound.framesDropped ?? null,
+            framesReceived: inbound.framesReceived ?? null,
+            framesDecoded: inbound.framesDecoded ?? null,
+            packetsReceived: inbound.packetsReceived ?? null,
+            bytesReceived: inbound.bytesReceived ?? null,
+            localCandidateType: selectedPair?.localCandidateId ? report.get(selectedPair.localCandidateId)?.candidateType || null : null,
+            remoteCandidateType: selectedPair?.remoteCandidateId ? report.get(selectedPair.remoteCandidateId)?.candidateType || null : null,
+            candidateProtocol: selectedPair?.protocol || null,
           });
           lastLoggedAt = now;
         }
@@ -700,6 +846,107 @@ function stopQualityMonitor(sessionId) {
   const timer = qualityMonitors.get(sessionId);
   if (timer) clearTimeout(timer);
   qualityMonitors.delete(sessionId);
+}
+
+function startOutboundMonitor(sessionId, connection) {
+  const startedAt = Date.now();
+  let previousBytes = null;
+  let previousFrames = null;
+  let lastProgressAt = startedAt;
+  let missingStatsReported = false;
+  let stalledReported = false;
+  let hasLoggedProgress = false;
+
+  const poll = async () => {
+    if (connections.get(sessionId) !== connection || connection.connectionState === "closed") {
+      stopOutboundMonitor(sessionId);
+      return;
+    }
+    try {
+      const report = await connection.getStats();
+      let outbound;
+      report.forEach((stat) => {
+        if (stat.type === "outbound-rtp" && !stat.isRemote && (stat.kind === "video" || stat.mediaType === "video")) outbound = stat;
+      });
+      const waitingMs = Date.now() - startedAt;
+      const senderTracks = connection.getSenders().map((sender) => sender.track).filter(Boolean);
+      const tracks = senderTracks.map((track) => `${track.kind}:${track.readyState}:${track.enabled ? "enabled" : "disabled"}:${track.muted ? "muted" : "live"}`).join(",") || "aucune piste locale";
+      if (!outbound) {
+        if (!missingStatsReported && waitingMs >= 8000) {
+          missingStatsReported = true;
+          logActivity("video-outbound-stats-missing", { role: "emitter", sessionId, connectionState: connection.connectionState, iceConnectionState: connection.iceConnectionState, signalingState: connection.signalingState, waitingMs, tracks, ...summarizeIceTransport(report) });
+        }
+      } else {
+        const bytesSent = outbound.bytesSent || 0;
+        const framesEncoded = outbound.framesEncoded ?? outbound.framesSent ?? 0;
+        const progressed = previousBytes === null
+          ? bytesSent > 0 || framesEncoded > 0
+          : bytesSent > previousBytes || framesEncoded > previousFrames;
+        const details = {
+          role: "emitter",
+          sessionId,
+          connectionState: connection.connectionState,
+          iceConnectionState: connection.iceConnectionState,
+          signalingState: connection.signalingState,
+          bytesSent,
+          packetsSent: outbound.packetsSent ?? null,
+          framesEncoded,
+          frameWidth: outbound.frameWidth ?? null,
+          frameHeight: outbound.frameHeight ?? null,
+          framesPerSecond: outbound.framesPerSecond ?? null,
+          tracks,
+          ...summarizeIceTransport(report),
+        };
+        if (progressed) {
+          if (!hasLoggedProgress || stalledReported) logActivity("video-outbound-progress", details);
+          hasLoggedProgress = true;
+          stalledReported = false;
+          lastProgressAt = Date.now();
+        } else if (!stalledReported && Date.now() - lastProgressAt >= 8000) {
+          stalledReported = true;
+          logActivity("video-outbound-stalled", { ...details, waitingMs: Date.now() - lastProgressAt });
+        }
+        previousBytes = bytesSent;
+        previousFrames = framesEncoded;
+      }
+    } catch (error) {
+      if (!missingStatsReported && Date.now() - startedAt >= 8000) {
+        missingStatsReported = true;
+        logActivity("video-outbound-stats-failed", { role: "emitter", sessionId, connectionState: connection.connectionState, iceConnectionState: connection.iceConnectionState, message: error.message || "getStats failed" });
+      }
+    }
+    if (connections.get(sessionId) === connection && connection.connectionState !== "closed") outboundMonitors.set(sessionId, setTimeout(poll, 2500));
+  };
+
+  outboundMonitors.set(sessionId, setTimeout(poll, 1000));
+}
+
+function stopOutboundMonitor(sessionId) {
+  const timer = outboundMonitors.get(sessionId);
+  if (timer) clearTimeout(timer);
+  outboundMonitors.delete(sessionId);
+}
+
+function watchForRemoteVideoTrack(sessionId, peerId, connection) {
+  setTimeout(async () => {
+    if (connections.get(sessionId) !== connection || document.querySelector(`[data-stream="${CSS.escape(sessionId)}"]`)) return;
+    let stats;
+    try { stats = await connection.getStats(); } catch { stats = null; }
+    const receiverTracks = connection.getReceivers().map((receiver) => receiver.track).filter(Boolean);
+    const transceivers = connection.getTransceivers().map((transceiver) => `${transceiver.receiver.track.kind}:${transceiver.direction}:${transceiver.currentDirection || "pending"}`).join(",") || "aucun transceiver";
+    logActivity("remote-video-track-timeout", {
+      role: "receiver",
+      sessionId,
+      peerId,
+      connectionState: connection.connectionState,
+      iceConnectionState: connection.iceConnectionState,
+      signalingState: connection.signalingState,
+      receivers: receiverTracks.map((track) => `${track.kind}:${track.readyState}:${track.muted ? "muted" : "live"}`).join(",") || "aucun récepteur vidéo",
+      transceivers,
+      ...summarizeIceTransport(stats),
+    });
+    setStatus(`Aucune piste vidéo distante après 10 s (${connection.iceConnectionState}, ${connection.connectionState}). Consultez les diagnostics réseau.`, connection.iceConnectionState !== "connected" && connection.iceConnectionState !== "completed");
+  }, 10000);
 }
 
 function stopReceivedStream(sessionId, reason = "user", notifyPeer = true) {
@@ -725,31 +972,92 @@ function addStream(peerId, sessionId, stream) {
   wrapper.innerHTML = `<h1>${escapeHtml(peerRecords.get(peerId)?.castSource || `Flux de ${peerLabel(peerId)}`)}</h1><div class="stream-state" data-session-state="${escapeHtml(sessionId)}">Connexion établie — attente de la première image…</div><div class="stream-player"><video autoplay muted playsinline></video><div class="video-actions"><button type="button" class="outline" data-pause>Pause</button><span class="quality" data-session-quality="${escapeHtml(sessionId)}">Mesure en cours…</span><button type="button" class="outline" data-fullscreen>Plein écran</button><button class="danger">Arrêter</button></div></div>`;
   const video = wrapper.querySelector("video");
   let receiverConfirmed = false;
+  let firstFrameRendered = false;
+  let userPaused = false;
+  const pauseButton = wrapper.querySelector("[data-pause]");
   video.muted = true;
-  video.onloadedmetadata = () => setSessionState(sessionId, `Flux reçu (${video.videoWidth}×${video.videoHeight}) — démarrage de la lecture…`);
-  video.onplaying = () => {
-    setSessionState(sessionId, `Image visible (${video.videoWidth}×${video.videoHeight}) — ${peerLabel(peerId)} confirme la lecture.`);
-    logActivity("first-frame-rendered", { role: "receiver", sessionId, peerId, width: video.videoWidth, height: video.videoHeight });
+  const videoTracks = stream.getVideoTracks();
+  logActivity("remote-video-stream-attached", { role: "receiver", sessionId, peerId, trackCount: videoTracks.length, tracks: videoTracks.map((track) => `${track.kind}:${track.readyState}:${track.muted ? "muted" : "live"}`).join(",") });
+  for (const track of videoTracks) {
+    for (const eventName of ["mute", "unmute", "ended"]) track.addEventListener(eventName, () => logActivity("remote-video-track-state", { role: "receiver", sessionId, peerId, kind: track.kind, trackId: track.id, state: track.readyState, muted: track.muted, change: eventName }), { once: eventName === "ended" });
+  }
+  video.onloadedmetadata = () => {
+    setSessionState(sessionId, `Piste vidéo reçue (${video.videoWidth}×${video.videoHeight}) — attente de la première image…`);
+    logActivity("remote-video-metadata", { role: "receiver", sessionId, peerId, width: video.videoWidth, height: video.videoHeight, readyState: video.readyState, networkState: video.networkState });
+  };
+  const confirmRenderedFrame = (metadata = {}) => {
+    if (firstFrameRendered) return;
+    firstFrameRendered = true;
+    setSessionState(sessionId, `Image décodée (${video.videoWidth}×${video.videoHeight}) — ${peerLabel(peerId)} confirme la lecture.`);
+    logActivity("first-frame-rendered", { role: "receiver", sessionId, peerId, width: video.videoWidth, height: video.videoHeight, mediaTime: metadata.mediaTime ?? null, presentedFrames: metadata.presentedFrames ?? null });
     if (!receiverConfirmed) {
       receiverConfirmed = true;
       signal(peerId, sessionId, "stream-started", { startedAt: Date.now() }).catch((error) => setStatus(error.message, true));
     }
   };
+  video.onplaying = () => {
+    pauseButton.disabled = false;
+    pauseButton.textContent = "Pause";
+    if (userPaused) {
+      userPaused = false;
+      logActivity("stream-playback-resumed", { role: "receiver", sessionId, peerId, readyState: video.readyState });
+    }
+    if (!firstFrameRendered) {
+      setSessionState(sessionId, "Lecture démarrée, en attente d’une image décodée.");
+      if (video.requestVideoFrameCallback) video.requestVideoFrameCallback((_now, metadata) => confirmRenderedFrame(metadata));
+      else confirmRenderedFrame({ fallback: "playing-event" });
+    }
+  };
+  video.onpause = () => { if (!video.ended) pauseButton.textContent = "Reprendre"; };
+  setTimeout(async () => {
+    if (firstFrameRendered || !document.contains(wrapper)) return;
+    const connection = connections.get(sessionId);
+    let stats;
+    try { stats = await connection?.getStats(); } catch { stats = null; }
+    if (firstFrameRendered || !document.contains(wrapper)) return;
+    let inbound;
+    stats?.forEach?.((stat) => { if (stat.type === "inbound-rtp" && (stat.kind === "video" || stat.mediaType === "video")) inbound = stat; });
+    const iceState = connection?.iceConnectionState || "unknown";
+    const message = ["failed", "disconnected"].includes(iceState)
+      ? `Aucune image reçue : transport WebRTC ${iceState}. Le réseau peut filtrer UDP.`
+      : inbound?.bytesReceived > 0 && (inbound.framesDecoded || 0) === 0
+        ? "Des données vidéo arrivent, mais aucune image n’est décodée. Vérifiez l’encodeur et le décodage vidéo."
+        : inbound?.framesDecoded > 0
+          ? "Des images sont décodées, mais le lecteur ne les affiche pas. Vérifiez la lecture locale."
+          : connection?.connectionState === "connected"
+            ? "WebRTC est connecté, mais aucune donnée vidéo n’arrive. Vérifiez l’émission sur l’autre PC."
+            : "Aucune première image après 8 s. Vérifiez l’état ICE, les candidats UDP et l’émission sur l’autre PC.";
+    const tracks = videoTracks.map((track) => `${track.kind}:${track.readyState}:${track.muted ? "muted" : "live"}`).join(",");
+    setSessionState(sessionId, message, true);
+    logActivity("video-first-frame-timeout", { role: "receiver", sessionId, peerId, readyState: video.readyState, networkState: video.networkState, paused: video.paused, userPaused, videoWidth: video.videoWidth, videoHeight: video.videoHeight, connectionState: connection?.connectionState || "unknown", iceConnectionState: iceState, bytesReceived: inbound?.bytesReceived ?? null, packetsReceived: inbound?.packetsReceived ?? null, framesReceived: inbound?.framesReceived ?? null, framesDecoded: inbound?.framesDecoded ?? null, tracks, ...summarizeIceTransport(stats) });
+  }, 8000);
   video.onerror = () => {
     setSessionState(sessionId, "Erreur de lecture du flux vidéo.", true);
-    logActivity("video-playback-error", { role: "receiver", sessionId, peerId });
+    logActivity("video-playback-error", { role: "receiver", sessionId, peerId, code: video.error?.code || null, message: video.error?.message || null, readyState: video.readyState, networkState: video.networkState });
   };
   video.srcObject = stream;
-  video.play().catch((error) => setSessionState(sessionId, `Lecture vidéo bloquée : ${error.message}`, true));
+  video.play().catch((error) => {
+    setSessionState(sessionId, `Lecture vidéo bloquée : ${error.message}`, true);
+    logActivity("video-playback-start-failed", { role: "receiver", sessionId, peerId, errorName: error.name || null, message: error.message || "play failed", readyState: video.readyState, networkState: video.networkState });
+  });
   video.ondblclick = () => toggleFullscreen(video, wrapper);
-  const pauseButton = wrapper.querySelector("[data-pause]");
   pauseButton.onclick = async () => {
     if (video.paused) {
-      await video.play();
-      pauseButton.textContent = "Pause";
-      setSessionState(sessionId, "Lecture en cours — flux reçu.");
-      logActivity("stream-playback-resumed", { role: "receiver", sessionId, peerId });
+      logActivity("stream-playback-resume-requested", { role: "receiver", sessionId, peerId, readyState: video.readyState, networkState: video.networkState });
+      pauseButton.disabled = true;
+      pauseButton.textContent = "Reprise…";
+      userPaused = true;
+      setSessionState(sessionId, "Reprise demandée — attente de la vidéo.");
+      try {
+        await video.play();
+        if (!video.paused) pauseButton.textContent = "Pause";
+      } catch (error) {
+        pauseButton.textContent = "Reprendre";
+        setSessionState(sessionId, `Reprise impossible : ${error.message || "lecture refusée"}`, true);
+        logActivity("stream-playback-resume-failed", { role: "receiver", sessionId, peerId, errorName: error.name || null, message: error.message || "lecture refusée", readyState: video.readyState, networkState: video.networkState });
+      } finally { pauseButton.disabled = false; }
     } else {
+      userPaused = true;
       video.pause();
       pauseButton.textContent = "Reprendre";
       setSessionState(sessionId, "Lecture en pause — la réception continue.");
@@ -786,6 +1094,7 @@ function stopLocalShare(sessionId, reason = "user", notifyPeer = true) {
   const share = localShares.get(sessionId);
   if (!share || stoppingShares.has(sessionId)) return;
   stoppingShares.add(sessionId);
+  stopOutboundMonitor(sessionId);
   if (notifyPeer) signal(share.peerId, sessionId, "share-stopped", { reason }).catch(() => {});
   logActivity(share.viewer ? "viewer-session-stopped" : "share-stopped", { role: "emitter", sessionId, peerId: share.peerId, reason });
   if (share.stopTracks) share.stream.getTracks().forEach((track) => track.stop());
@@ -806,7 +1115,11 @@ function makeConnection(peerId, sessionId, role = "unknown") {
   connection.onicecandidate = ({ candidate }) => {
     if (candidate) {
       candidateCount += 1;
-      signal(peerId, sessionId, "candidate", candidate.toJSON()).catch((error) => setStatus(error.message, true));
+      signal(peerId, sessionId, "candidate", candidate.toJSON()).catch((error) => {
+        logActivity("ice-candidate-send-failed", { role, sessionId, peerId, ...summarizeIceCandidate(candidate), message: error.message || "signalisation candidate échouée" });
+        setStatus(error.message, true);
+      });
+      logActivity("ice-candidate-generated", { role, sessionId, peerId, candidateCount, ...summarizeIceCandidate(candidate) });
     } else {
       logActivity("ice-gathering-complete", { role, sessionId, peerId, candidateCount });
     }
@@ -814,14 +1127,25 @@ function makeConnection(peerId, sessionId, role = "unknown") {
   connection.onicegatheringstatechange = () => logActivity("ice-gathering-state-changed", { role, sessionId, peerId, state: connection.iceGatheringState, candidateCount });
   connection.oniceconnectionstatechange = () => {
     logActivity("ice-state-changed", { role, sessionId, peerId, state: connection.iceConnectionState });
+    if (["connected", "completed", "failed", "disconnected"].includes(connection.iceConnectionState)) {
+      connection.getStats().then((stats) => logActivity("ice-transport-summary", {
+        role,
+        sessionId,
+        peerId,
+        iceConnectionState: connection.iceConnectionState,
+        connectionState: connection.connectionState,
+        signalingState: connection.signalingState,
+        ...summarizeIceTransport(stats),
+      })).catch((error) => logActivity("ice-transport-stats-failed", { role, sessionId, peerId, message: error.message || "getStats failed" }));
+    }
     if (connection.iceConnectionState === "failed") {
       setSessionState(sessionId, "Échec ICE : le navigateur ne peut pas ouvrir le canal vidéo.", true);
       setQualityState(sessionId, "Qualité réseau : connexion ICE échouée.", true);
     }
   };
-  connection.onicecandidateerror = ({ errorText }) => {
+  connection.onicecandidateerror = ({ errorText, errorCode, url, address, port }) => {
     setStatus(`Erreur ICE : ${errorText || "candidat réseau indisponible"}`, true);
-    logActivity("ice-candidate-error", { role, sessionId, peerId, message: errorText || "candidat réseau indisponible" });
+    logActivity("ice-candidate-error", { role, sessionId, peerId, errorCode: errorCode ?? null, url: url || null, address: address || null, port: port ?? null, message: errorText || "candidat réseau indisponible" });
   };
   connection.onconnectionstatechange = () => {
     const stateMessages = {
@@ -836,11 +1160,16 @@ function makeConnection(peerId, sessionId, role = "unknown") {
     if (["failed", "closed"].includes(connection.connectionState)) {
       setQualityState(sessionId, "Qualité réseau : session terminée.", true);
       stopQualityMonitor(sessionId);
+      if (connection.connectionState === "closed") stopOutboundMonitor(sessionId);
       if (role === "emitter" && localShares.has(sessionId)) stopLocalShare(sessionId, "connection-ended", false);
     }
     if (["failed", "closed", "disconnected"].includes(connection.connectionState)) setStatus(`Session avec ${peerLabel(peerId)} : ${connection.connectionState}`, connection.connectionState === "failed");
   };
-  connection.ontrack = ({ streams }) => { if (streams[0] && !document.querySelector(`[data-stream="${CSS.escape(sessionId)}"]`)) addStream(peerId, sessionId, streams[0]); };
+  connection.ontrack = ({ streams, track }) => {
+    logActivity("remote-video-track-received", { role, sessionId, peerId, kind: track?.kind || null, trackId: track?.id || null, readyState: track?.readyState || null, muted: track?.muted ?? null, streamCount: streams?.length || 0 });
+    const remoteStream = streams?.[0] || (track ? new MediaStream([track]) : null);
+    if (remoteStream && !document.querySelector(`[data-stream="${CSS.escape(sessionId)}"]`)) addStream(peerId, sessionId, remoteStream);
+  };
   return connection;
 }
 
@@ -881,11 +1210,16 @@ async function acceptCastRequest(sessionId, request) {
   logActivity("stream-request-accepted", { role: "emitter", sessionId, peerId: request.fromPeerId });
   try {
     const connection = makeConnection(request.fromPeerId, sessionId, "emitter");
-    activeCast.stream.getTracks().forEach((track) => connection.addTrack(track, activeCast.stream));
+    activeCast.stream.getTracks().forEach((track) => {
+      connection.addTrack(track, activeCast.stream);
+      logActivity("outbound-video-track-added", { role: "emitter", sessionId, peerId: request.fromPeerId, ...describeVideoTrack(track) });
+    });
     const offer = await connection.createOffer();
     await connection.setLocalDescription(offer);
+    logActivity("local-description-set", { role: "emitter", sessionId, peerId: request.fromPeerId, descriptionType: connection.localDescription?.type || null, iceGatheringState: connection.iceGatheringState, signalingState: connection.signalingState });
     await signal(request.fromPeerId, sessionId, "offer", connection.localDescription, { purpose: "cast-viewer" });
     addLocalShare(request.fromPeerId, sessionId, activeCast.stream, connection, { stopTracks: false, viewer: true });
+    startOutboundMonitor(sessionId, connection);
     setStatus(`${peerLabel(request.fromPeerId)} consulte maintenant la diffusion.`);
   } catch (error) {
     connections.get(sessionId)?.close();
@@ -935,10 +1269,16 @@ async function acceptRequest(sessionId, request) {
   try {
     const connection = makeConnection(request.fromPeerId, sessionId, "receiver");
     await connection.setRemoteDescription(request.payload);
-    for (const candidate of pendingCandidates.get(sessionId) || []) await connection.addIceCandidate(candidate);
+    logActivity("remote-offer-applied", { role: "receiver", sessionId, peerId: request.fromPeerId, signalingState: connection.signalingState, transceivers: connection.getTransceivers().map((transceiver) => `${transceiver.receiver.track.kind}:${transceiver.direction}:${transceiver.currentDirection || "pending"}`).join(",") || "aucun transceiver" });
+    for (const candidate of pendingCandidates.get(sessionId) || []) {
+      await connection.addIceCandidate(candidate);
+      logActivity("ice-candidate-applied", { role: "receiver", sessionId, peerId: request.fromPeerId, ...summarizeIceCandidate(candidate) });
+    }
     const answer = await connection.createAnswer();
     await connection.setLocalDescription(answer);
+    logActivity("local-description-set", { role: "receiver", sessionId, peerId: request.fromPeerId, descriptionType: connection.localDescription?.type || null, iceGatheringState: connection.iceGatheringState, signalingState: connection.signalingState });
     await signal(request.fromPeerId, sessionId, "answer", connection.localDescription);
+    watchForRemoteVideoTrack(sessionId, request.fromPeerId, connection);
     setStatus(`Consultation de ${peerLabel(request.fromPeerId)} en cours.`);
   } catch (error) {
     logActivity("share-accept-failed", { role: "receiver", sessionId, peerId: request.fromPeerId, message: error.message });
@@ -980,12 +1320,20 @@ async function handleSignal(message) {
     if (message.type === "candidate") {
       if (!pendingCandidates.has(message.sessionId)) pendingCandidates.set(message.sessionId, []);
       pendingCandidates.get(message.sessionId).push(message.payload);
+      logActivity("ice-candidate-buffered", { sessionId: message.sessionId, peerId: message.fromPeerId, ...summarizeIceCandidate(message.payload), pendingCount: pendingCandidates.get(message.sessionId).length });
     }
     return;
   }
   if (message.type === "answer") {
+    logActivity("answer-received", { sessionId: message.sessionId, peerId: message.fromPeerId, sdpType: message.payload?.type || null });
     await connection.setRemoteDescription(message.payload);
-    for (const candidate of pendingCandidates.get(message.sessionId) || []) await connection.addIceCandidate(candidate);
+    logActivity("remote-description-applied", { sessionId: message.sessionId, peerId: message.fromPeerId, signalingState: connection.signalingState });
+    for (const candidate of pendingCandidates.get(message.sessionId) || []) {
+      try {
+        await connection.addIceCandidate(candidate);
+        logActivity("ice-candidate-applied", { sessionId: message.sessionId, peerId: message.fromPeerId, ...summarizeIceCandidate(candidate) });
+      } catch (error) { logActivity("ice-candidate-apply-failed", { sessionId: message.sessionId, peerId: message.fromPeerId, ...summarizeIceCandidate(candidate), message: error.message || "addIceCandidate failed" }); throw error; }
+    }
     pendingCandidates.set(message.sessionId, []);
   } else if (message.type === "stream-started") {
     setSessionState(message.sessionId, `Image reçue par ${peerLabel(message.fromPeerId)}.`);
@@ -995,8 +1343,13 @@ async function handleSignal(message) {
     if (localShares.has(message.sessionId)) stopLocalShare(message.sessionId, message.payload?.reason || "remote", false);
     else stopReceivedStream(message.sessionId, message.payload?.reason || "remote", false);
   } else if (message.type === "candidate") {
-    if (connection.remoteDescription) await connection.addIceCandidate(message.payload);
-    else pendingCandidates.get(message.sessionId)?.push(message.payload);
+    logActivity("ice-candidate-received", { role: "receiver", sessionId: message.sessionId, peerId: message.fromPeerId, ...summarizeIceCandidate(message.payload), remoteDescription: Boolean(connection.remoteDescription) });
+    if (connection.remoteDescription) {
+      try {
+        await connection.addIceCandidate(message.payload);
+        logActivity("ice-candidate-applied", { role: "receiver", sessionId: message.sessionId, peerId: message.fromPeerId, ...summarizeIceCandidate(message.payload) });
+      } catch (error) { logActivity("ice-candidate-apply-failed", { role: "receiver", sessionId: message.sessionId, peerId: message.fromPeerId, ...summarizeIceCandidate(message.payload), message: error.message || "addIceCandidate failed" }); throw error; }
+    } else pendingCandidates.get(message.sessionId)?.push(message.payload);
   }
 }
 

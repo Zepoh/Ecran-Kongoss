@@ -1,4 +1,5 @@
-import { app, BrowserWindow, desktopCapturer, dialog, session } from "electron";
+import { app, BrowserWindow, desktopCapturer, dialog, ipcMain, session } from "electron";
+import { fileURLToPath } from "node:url";
 
 let agentModule;
 let mainWindow;
@@ -14,6 +15,17 @@ function isLocalAppOrigin(value) {
     return false;
   }
 }
+
+ipcMain.handle("ecran-kongoss:set-fullscreen", (event, requested) => {
+  const senderUrl = event.senderFrame?.url || event.sender.getURL();
+  if (event.sender !== mainWindow?.webContents || !isLocalAppOrigin(senderUrl)) {
+    throw new Error("Commande plein écran refusée pour cette fenêtre.");
+  }
+  if (!mainWindow || mainWindow.isDestroyed()) throw new Error("La fenêtre principale n’est plus disponible.");
+  const fullscreen = Boolean(requested);
+  mainWindow.setFullScreen(fullscreen);
+  return { ok: true, fullscreen };
+});
 
 function configureDisplayCapture() {
   session.defaultSession.setPermissionCheckHandler((_webContents, permission, requestingOrigin) => (
@@ -92,6 +104,7 @@ if (!hasLock) {
       show: false,
       autoHideMenuBar: true,
       webPreferences: {
+        preload: fileURLToPath(new URL("./preload.cjs", import.meta.url)),
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: true,
