@@ -1,12 +1,12 @@
-# Reprise du développement — 6 décembre 2026
+# Reprise du développement — 7 décembre 2026
 
 ## Projet et environnement
 
 - Dépôt : https://github.com/Zepoh/Ecran-Kongoss
 - Dossier : `D:\Projets\ecran-kongoss-developpement`.
-- Version de cette livraison : **0.5.3**.
-- Installeur local : `dist\Écran-Kongoss Setup 0.5.3.exe` (les artefacts dist sont ignorés par Git ; un git pull ne les télécharge pas).
-- Branche d’intégration courante de cette tranche : `codex/fix-ssid-retrieval`.
+- Version de cette livraison : **0.5.5**.
+- Installeur local : `dist\Écran-Kongoss Setup 0.5.5.exe` (les artefacts dist sont ignorés par Git ; un git pull ne les télécharge pas).
+- Branche de travail de cette tranche : `codex/webrtc-session-diagnostics` ; branche d’intégration : `codex/fix-ssid-retrieval`.
 - Branche précédente : `codex/manual-network-interface-selection`.
 - Préserver le dossier non suivi `test utilisateur/` : il appartient à l’utilisateur.
 
@@ -58,14 +58,19 @@ La version 0.5.3 conserve les trois étapes accessibles depuis le partage, la di
 
 La version 0.5.4 aligne les commandes de chaque participant découvert selon la maquette Figma, rend « En diffusion » visible près de l’action de lecture et distingue visuellement le dernier octet des adresses IPv4. Le lecteur distant demande le plein écran sur le lecteur complet, conserve les commandes et utilise le plein écran intégré si les API natives sont refusées. L’utilisateur a confirmé un partage vidéo réel entre deux PC Windows ; plein écran matériel, autres branches du parcours et scénarios réseau alternatifs restent à essayer.
 
+La version 0.5.5 ajoute un pont IPC sécurisé vers la fenêtre Electron pour le vrai plein écran Windows, tout en gardant le secours intégré au lecteur. La reprise de lecture marque son intention avant l’événement `playing`, ce qui évite une course d’état. Les diagnostics enregistrent désormais les candidats ICE générés, soumis et relayés, l’état du transport choisi, la piste capturée et les compteurs vidéo émis/reçus/décodés. Les détails réseau incluent le SSID de l’interface Wi-Fi, la catégorie de profil Windows, la route et l’interface locale. Le journal PC B contient une session réussie le 6 décembre sur `192.168.1.135` : ICE connecté et première image en 1920×1200. Pour l’échec du 7 décembre, PC B est sur `172.21.253.80`, PC A sur `172.21.253.2`, les sondes TCP de l’agent répondent en 31–320 ms, l’offre et la réponse sont relayées et PC B rassemble deux candidats ICE locaux. Après cela, le journal ne montre aucun passage ICE à `checking`/`connected` ni première image. La plage d’adresses différente concorde avec un changement de réseau; l’ancien journal ne suit pas les candidats distants ni l’encodage sur PC A, donc ne permet pas d’identifier si la signalisation ICE, le filtrage UDP ou l’émission est en cause.
+
+La règle d’installation existante couvre TCP 47890 et UDP 47891 sur le profil privé. Elle n’ouvre pas de plage UDP média WebRTC. C’est une piste à examiner si les nouveaux journaux montrent un échec ICE ; aucun changement de pare-feu n’a été fait dans 0.5.5.
+
 ## Vérifications et limites
 
 - `npm test` couvre syntaxe, smoke, protocole de diffusion, cycle agent, script installateur, profils/logs et assertions structurelles UI.
 - Pour 0.5.4, `npm test`, `npm run ui-test` et `npm run visual-test` passent. Le test visuel exécute les fonctions d’affichage de production sur sept états et six largeurs (1440, 1280, 1024, 900, 680, 390), avec polices et SVG locaux ; captures dans work/ui-review-0.5.4/. Il vérifie les allers-retours entre les étapes et l’aide, l’état plein écran natif/secours simulé et la conservation des pistes vidéo simulées.
+- La livraison 0.5.5 a été préparée à partir des journaux PC B ; aucune exécution de tests ni validation plein écran/WebRTC en conditions réelles n’est revendiquée dans cette tranche.
 - `npm run desktop-lifecycle-test` vérifie les courses à la réouverture ; `electron test/desktop-smoke.cjs` démarre puis ferme le vrai main Electron avec un profil et des ports isolés.
 - `npm run package:windows` génère l’installeur NSIS local.
 - Les captures vérifient la disposition, pas les états d’une session réseau réelle.
-- L’utilisateur confirme la réception d’un flux vidéo sur un test Windows–Windows réel. Installation 0.5.4, plein écran cliqué dans la fenêtre Windows, demandes/refus, révocation, SSID, changement d’interface et premiers tests automatiques restent à valider avec l’utilisateur.
+- L’utilisateur a confirmé un partage réel Windows–Windows sur un premier scénario. Le test du 7 décembre échoue sur un autre réseau : les deux PC se découvrent et le TCP agent répond, mais le PC B ne reçoit aucune image. Installer 0.5.5 sur les deux PC et comparer les journaux de la même session. L’ouverture du vrai plein écran Windows et la reprise restent à confirmer après l’installation.
 - Le paquet n’est pas signé. La mesure mémoire, les tests Linux, le fonctionnement hors Internet reproductible et le durcissement sécurité restent dans la feuille de route.
 
 ## Règles de travail
@@ -76,4 +81,4 @@ Ne pas oublier **MW — multibureau Windows** dans l’expérience cible et les 
 
 ## Prochaine action
 
-Installer 0.5.4 sur les deux PC et confirmer le bouton Plein écran dans l’application Windows réceptrice. Le partage vidéo Windows–Windows est confirmé pour un scénario. Compléter séparément les cas demande acceptée/refusée, révocation, ouverture/fermeture plein écran et récupération après actualisation. Tester ensuite l’environnement Ethernet connecté sans route par défaut avec Wi‑Fi actif. En cas d’échec, collecter version et logs récents des deux PC, vérifier leur identité et leur adresse actuelles avant de modifier la signalisation. La future maquette de la page d’aide reste attendue.
+Installer 0.5.5 sur PC A et PC B, refaire le test sur le réseau du travail, puis exporter les journaux récents des deux machines. Comparer pour la même session `ice-candidate-forwarded`/`ice-candidate-received`, `ice-transport-summary`, `video-outbound-progress` et `video-inbound-stats-missing` ou `video-first-frame-timeout`. Si PC A génère et relaie des candidats mais PC B ne les reçoit/applique pas, suivre le trajet de signalisation. Si les deux côtés échangent les candidats et restent en ICE `checking` sans paire sélectionnée, examiner la catégorie réseau Windows et le filtrage UDP média avant toute modification des règles. Si PC A ne produit pas d’images encodées, vérifier la piste de capture. Confirmer également plein écran et reprise dans l’installateur Windows. Le partage réel Windows–Windows reste validé sur le réseau correspondant à `192.168.1.x`; le scénario du réseau `172.21.253.x` n’est pas validé. Préserver le dossier non suivi `test utilisateur/` et les identités cryptographiques existantes. La future maquette de la page d’aide reste attendue.

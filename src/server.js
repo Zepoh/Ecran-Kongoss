@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
-import { parseNetshWifiInterfaces, parseWindowsConnectionProfiles, parseWindowsDefaultRoutes } from "./network-diagnostics.js";
+import { parseNetshWifiInterfaces, parseWindowsDefaultRoutes } from "./network-diagnostics.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -64,7 +64,7 @@ let castState = { active: false, source: null };
 function safeLogDetails(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
   const details = {};
-  for (const [key, item] of Object.entries(value).slice(0, 30)) {
+  for (const [key, item] of Object.entries(value).slice(0, 40)) {
     if (!/^[a-zA-Z0-9_.-]{1,50}$/.test(key)) continue;
     if (["string", "number", "boolean"].includes(typeof item) || item === null) details[key] = typeof item === "string" ? item.slice(0, 500) : item;
   }
@@ -346,15 +346,38 @@ function isWifiInterface(interfaceName) {
   return /wi-?fi|wlan|wireless/i.test(interfaceName || "");
 }
 
+async function readWindowsNetworkProfile(interfaceName) {
+  const unavailable = { networkProfileAvailable: false, networkProfileName: null, networkCategory: null, ipv4Connectivity: null };
+  if (process.platform !== "win32") return unavailable;
+  try {
+    const command = "$ErrorActionPreference = 'Stop'; Get-NetConnectionProfile | Select-Object Name,InterfaceAlias,IPv4Connectivity,NetworkCategory | ConvertTo-Json -Compress";
+    const { stdout } = await execFileAsync("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", command], { timeout: 2500, windowsHide: true, maxBuffer: 256 * 1024 });
+    const parsed = JSON.parse(String(stdout || "null"));
+    const profiles = (Array.isArray(parsed) ? parsed : parsed ? [parsed] : []).filter((profile) => profile && typeof profile === "object");
+    const selected = profiles.find((profile) => String(profile.InterfaceAlias || "").trim().toLowerCase() === String(interfaceName || "").trim().toLowerCase());
+    if (!selected) return unavailable;
+    return {
+      networkProfileAvailable: true,
+      networkProfileName: typeof selected.Name === "string" ? selected.Name.trim() : null,
+      networkCategory: typeof selected.NetworkCategory === "string" ? selected.NetworkCategory.trim() : null,
+      ipv4Connectivity: typeof selected.IPv4Connectivity === "string" ? selected.IPv4Connectivity.trim() : null,
+    };
+  } catch (error) {
+    return { ...unavailable, networkProfileError: error.code === "ENOENT" ? "powershell-unavailable" : "profile-query-failed" };
+  }
+}
+
 async function readWifiContext() {
   const interfaceName = selectedInterface.interfaceName;
   const linkType = isWifiInterface(interfaceName)
     ? "wifi"
     : interfaceName === "loopback" || selectedInterface.address === "127.0.0.1" ? "unknown" : "ethernet";
   if (wifiContextCache.value && wifiContextCache.interfaceName === interfaceName && wifiContextCache.expiresAt > Date.now()) return wifiContextCache.value;
+  const networkProfile = await readWindowsNetworkProfile(interfaceName);
 
   const base = {
     linkType,
+    ...networkProfile,
     ssid: null,
     ssidAvailable: false,
     ssidSource: "netsh",
@@ -380,23 +403,16 @@ async function readWifiContext() {
     const netshPath = path.join(systemRoot, "System32", "netsh.exe");
     const { stdout } = await execFileAsync(netshPath, ["wlan", "show", "interfaces"], { timeout: 2000, windowsHide: true, maxBuffer: 256 * 1024 });
     const entries = parseNetshWifiInterfaces(stdout);
-    const selected = entries.find((entry) => entry.name === interfaceName) || entries[0];
+    const selected = entries.find((entry) => String(entry.name || "").toLowerCase() === String(interfaceName).toLowerCase());
     if (selected) return cacheValue({ ...base, ssid: selected.ssid, ssidAvailable: true });
     failures.push("netsh-ssid-not-found");
   } catch (error) {
     failures.push(error.code === "ENOENT" ? "netsh-unavailable" : "netsh-failed");
   }
-  try {
-    const command = "$ErrorActionPreference = 'Stop'; Get-NetConnectionProfile | Select-Object Name,InterfaceAlias,IPv4Connectivity | ConvertTo-Json -Compress";
-    const { stdout } = await execFileAsync("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", command], { timeout: 2500, windowsHide: true, maxBuffer: 256 * 1024 });
-    const profiles = parseWindowsConnectionProfiles(stdout);
-    const selected = profiles.find((profile) => profile.interfaceAlias === interfaceName && !/^disconnected$/i.test(profile.ipv4Connectivity || ""))
-      || profiles.find((profile) => !/^disconnected$/i.test(profile.ipv4Connectivity || ""));
-    if (selected) return cacheValue({ ...base, ssid: selected.name, ssidAvailable: true, ssidSource: "powershell-netconnectionprofile" });
-    failures.push("powershell-ssid-not-found");
-  } catch (error) {
-    failures.push(error.code === "ENOENT" ? "powershell-unavailable" : "powershell-failed");
+  if (linkType === "wifi" && networkProfile.networkProfileName && !/^disconnected$/i.test(networkProfile.ipv4Connectivity || "")) {
+    return cacheValue({ ...base, ssid: networkProfile.networkProfileName, ssidAvailable: true, ssidSource: "powershell-netconnectionprofile" });
   }
+  failures.push(networkProfile.networkProfileError || "powershell-ssid-not-found");
   return cacheValue({ ...base, reason: "ssid-unavailable", diagnostic: failures.join(",") });
 }
 
@@ -687,6 +703,21 @@ function getJson(host, port, pathname) {
   });
 }
 
+function summarizeIceCandidateForLog(payload) {
+  const fields = String(payload?.candidate || "").trim().split(/\s+/);
+  const typeIndex = fields.indexOf("typ");
+  const relatedAddressIndex = fields.indexOf("raddr");
+  const relatedPortIndex = fields.indexOf("rport");
+  return {
+    candidateType: fields[typeIndex + 1] || null,
+    protocol: fields[2] || null,
+    address: fields[4] || null,
+    port: Number(fields[5]) || null,
+    relatedAddress: relatedAddressIndex >= 0 ? fields[relatedAddressIndex + 1] : null,
+    relatedPort: relatedPortIndex >= 0 ? Number(fields[relatedPortIndex + 1]) || null : null,
+  };
+}
+
 async function routeSignal(body, res) {
   const required = ["toPeerId", "fromPeerId", "sessionId", "type", "payload"];
   if (!required.every((key) => body && body[key])) return json(res, 400, { error: "Missing signal field" });
@@ -701,9 +732,11 @@ async function routeSignal(body, res) {
     fromPeerPublicKey: publicKey,
   };
   const routedBody = { ...unsignedBody, signature: signSignal(unsignedBody) };
+  const candidateFields = body.type === "candidate" ? summarizeIceCandidateForLog(body.payload) : {};
   if (body.toPeerId === peerId) {
     enqueueSignal(routedBody);
     if (body.type !== "candidate") appendActivityLog("signal-received", { type: body.type, sessionId: body.sessionId, fromPeerId: peerId });
+    else appendActivityLog("ice-candidate-relayed-local", { sessionId: body.sessionId, fromPeerId: peerId, ...candidateFields });
     return json(res, 202, { delivered: "local" });
   }
   const target = peers.get(body.toPeerId);
@@ -712,6 +745,7 @@ async function routeSignal(body, res) {
   try {
     await postJson(target.host, target.port, "/internal/signal", routedBody);
     if (body.type !== "candidate") appendActivityLog("signal-forwarded", { type: body.type, sessionId: body.sessionId, toPeerId: body.toPeerId });
+    else appendActivityLog("ice-candidate-forwarded", { sessionId: body.sessionId, fromPeerId: peerId, toPeerId: body.toPeerId, localInterface: selectedInterface.interfaceName, localAddress: selectedInterface.address, remoteAddress: target.host, ...candidateFields });
     return json(res, 202, { delivered: "remote" });
   } catch {
     appendActivityLog("signal-delivery-failed", { type: body.type, sessionId: body.sessionId, toPeerId: body.toPeerId });
@@ -861,6 +895,7 @@ const server = http.createServer(async (req, res) => {
       }
       rememberPeer({ id: body.fromPeerId, name: body.fromPeerName, host: body.fromPeerHost, port: body.fromPeerPort, publicKey: body.fromPeerPublicKey }, "peer-learned-from-signal");
       enqueueSignal(body);
+      if (body.type === "candidate") appendActivityLog("ice-candidate-received", { sessionId: body.sessionId, fromPeerId: body.fromPeerId, remoteAddress: knownPeer.host, localInterface: selectedInterface.interfaceName, localAddress: selectedInterface.address, ...summarizeIceCandidateForLog(body.payload) });
       return json(res, 202, { delivered: "local" });
     }
     if (req.method === "GET" && url.pathname === "/api/signals") {

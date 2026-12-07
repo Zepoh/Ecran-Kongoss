@@ -89,7 +89,7 @@ Les messages de session portent un horodatage vérifié et expirent après 30 se
 
 ## Logs de diagnostic
 
-Chaque PC conserve localement les activités de son navigateur et de son agent, qu’il soit émetteur ou récepteur. Les événements de partage, de découverte, de signalisation, d’ICE/WebRTC, de lecture vidéo et de qualité de connexion sont enregistrés au format JSONL.
+Chaque PC conserve localement les activités de son navigateur et de son agent, qu’il soit émetteur ou récepteur. Les événements de partage, de découverte, de signalisation, d’ICE/WebRTC, de lecture vidéo et de qualité de connexion sont enregistrés au format JSONL. Depuis la version 0.5.5, les journaux de session incluent aussi l’interface et l’adresse locales, le SSID, le profil réseau Windows, les candidats ICE, la paire de transport choisie et les compteurs d’images émises/reçues/décodées. Cela aide à séparer une panne de capture, de transport UDP ou de lecture locale ; ces traces ne prouvent pas à elles seules qu’un pare-feu ou un point d’accès bloque le trafic.
 
 Le bouton `Copier les logs des dernières 24 h` copie les logs de l’instance locale. S’il n’y a aucun événement, il copie un message explicite indiquant que les logs sont vides. Si le navigateur bloque le presse-papier, le bouton `Télécharger les logs` fournit le même contenu dans un fichier `.jsonl`. Pour analyser une session, copier les logs des deux PC et les comparer avec leur identifiant de session. Aucun contenu vidéo n’est enregistré.
 
