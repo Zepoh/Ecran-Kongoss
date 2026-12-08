@@ -39,6 +39,18 @@ Le PoC actuel démontre le partage volontaire et l’acceptation côté récepte
 
 Le chiffrement natif du média WebRTC doit être conservé, mais il ne remplace pas l’authentification de la signalisation et des pairs.
 
+## Dépendances et chaîne de distribution
+
+La dépendance de production est contrôlée séparément de l’outillage de packaging :
+
+- `npm audit --omit=dev --audit-level=moderate` doit rester à zéro vulnérabilité ;
+- le lockfile force `tar` en version `8.1.5`, ce qui supprime les alertes élevées de la chaîne de build ;
+- `npm audit --audit-level=high` est exécuté par le workflow de release et doit réussir ;
+- onze alertes modérées restent actuellement dans la chaîne de construction Electron (`glob`/`minimatch` via `@electron/asar` et `electron-builder`). La correction proposée par npm rétrograderait `electron-builder` vers 25.1.0 et n’est pas appliquée sans validation de compatibilité ;
+- ces dépendances de build ne sont pas embarquées dans l’application distribuée. Leur mise à jour reste néanmoins suivie avant une annonce large.
+
+Une alerte de dépendance ne doit pas être masquée pour rendre le tableau vert : elle doit être classée par périmètre, corrigée lorsque la correction est compatible, ou documentée avec une décision de risque.
+
 ## Tests de sécurité
 
 - appels LAN non autorisés vers le profil, les logs et l’administration ;

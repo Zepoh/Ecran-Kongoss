@@ -26,6 +26,9 @@
   "engines": {
     "node": ">=20"
   },
+  "overrides": {
+    "tar": "8.1.5"
+  },
   "build": {
     "appId": "org.ecrankongoss.desktop",
     "productName": "Écran-Kongoss",

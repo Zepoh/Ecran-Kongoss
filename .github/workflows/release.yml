@@ -29,6 +29,8 @@ jobs:
           npm run check
           npm run compatibility-test
           npm run ui-test
+          npm audit --omit=dev --audit-level=moderate
+          npm audit --audit-level=high
 
       - name: Build Windows installer
         # The release job uploads the installer itself with gh below. Disable
