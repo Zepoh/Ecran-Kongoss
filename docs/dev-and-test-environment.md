@@ -36,6 +36,12 @@ Chaque PC doit lancer son propre agent et ouvrir l’interface depuis `http://lo
 
 Ces valeurs doivent venir de tests exécutés, pas d’estimations de conception.
 
+## Boucles de validation automatisée
+
+Le dépôt contient une boucle locale indépendante dans `npm run local-loop-test`. Elle lance deux processus d’agent avec deux profils, deux identités, deux ports et les adresses loopback `127.0.0.2` et `127.0.0.3`. Elle vérifie la découverte dirigée, les métadonnées de protocole, l’autorisation, la signalisation, la révocation, l’indisponibilité et la reprise après redémarrage.
+
+Cette boucle ne valide pas une piste WebRTC réelle ni les conditions radio/pare-feu de deux PC. La validation externe est contrôlée par `npm run external-validation-gate`, qui exige un manifeste rempli avec des preuves réelles. Voir [dual-loop-validation.md](dual-loop-validation.md).
+
 ## Évolution possible
 
 Si l’expérience navigateur locale devient trop lourde ou trop contraignante, comparer une application desktop native C++/Qt avec le socle actuel. Electron et Tauri sont des options d’emballage hybrides, pas des applications 100 % natives. Ce choix ne doit intervenir qu’après les mesures du PoC : il ajouterait une couche de distribution, de permissions et de maintenance.

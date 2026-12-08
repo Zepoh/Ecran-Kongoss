@@ -28,9 +28,14 @@ jobs:
         run: |
           npm run check
           npm run compatibility-test
+          npm run local-loop-test
+          npm run external-gate-test
           npm run ui-test
           npm audit --omit=dev --audit-level=moderate
           npm audit --audit-level=high
+
+      - name: Require external validation evidence
+        run: npm run external-validation-gate
 
       - name: Build Windows installer
         # The release job uploads the installer itself with gh below. Disable

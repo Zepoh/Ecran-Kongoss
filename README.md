@@ -79,11 +79,13 @@ npm test
 npm run package:windows
 ```
 
-Le script de démonstration sur deux PC physiques est dans [docs/demo-video-script.md](docs/demo-video-script.md). Le formulaire de retour externe est dans [docs/external-feedback-form.md](docs/external-feedback-form.md).
+Le script de démonstration sur deux PC physiques est dans [docs/demo-video-script.md](docs/demo-video-script.md). Le formulaire de retour externe est dans [docs/external-feedback-form.md](docs/external-feedback-form.md). L’environnement de validation à deux boucles est décrit dans [docs/dual-loop-validation.md](docs/dual-loop-validation.md).
 
 ## Retours et contribution
 
 Avant une annonce plus large, le projet doit recueillir cinq retours indépendants issus d’essais réels, notamment sur l’installation, la découverte, la première image, le plein écran, l’arrêt et la désinstallation. Les testeurs peuvent répondre à l’[appel public pour cinq retours](https://github.com/Zepoh/Ecran-Kongoss/issues/1) ou utiliser le [modèle de retour GitHub](.github/ISSUE_TEMPLATE/feedback.md), sans publier de noms, adresses IP, SSID, clés ou captures sensibles.
+
+`npm test` vérifie automatiquement la boucle locale à deux agents. La commande `npm run external-validation-gate` reste volontairement bloquante jusqu’à ce qu’un manifeste anonymisé contienne les preuves physiques, la vidéo et cinq retours.
 
 Voir [CONTRIBUTING.md](CONTRIBUTING.md), [docs/test-plan.md](docs/test-plan.md) et [docs/release-checklist.md](docs/release-checklist.md).
 

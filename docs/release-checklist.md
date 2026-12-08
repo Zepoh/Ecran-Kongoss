@@ -9,6 +9,8 @@ Cette checklist s’applique à chaque version importante distribuée hors du d�
 - [ ] Changements importants et limites documentés.
 - [ ] Matrice de compatibilité mise à jour.
 - [ ] Tests automatisés exécutés et limites connues consignées.
+- [ ] `npm run local-loop-test` passe avec deux agents isolés et les scénarios d’échec.
+- [ ] `npm run external-validation-gate` passe avec un manifeste d’évidence réel et anonymisé.
 - [ ] Test réel Windows–Windows associé à la version, ou absence explicitement déclarée.
 - [ ] Vidéo réelle conservée avec les PC, versions, réseau et scénario exacts, ou absence explicitement déclarée.
 - [ ] Installation, lancement, partage, désinstallation et reprise après échec vérifiés sur Windows.
