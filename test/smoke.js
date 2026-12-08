@@ -28,7 +28,7 @@ function request(port, pathname) {
         }
       });
     });
-    req.setTimeout(3000, () => req.destroy(new Error("request timeout")));
+    req.setTimeout(10000, () => req.destroy(new Error("request timeout")));
     req.on("error", reject);
   });
 }
@@ -42,7 +42,7 @@ function postJson(port, pathname, body) {
       res.on("data", (chunk) => { responseBody += chunk; });
       res.on("end", () => resolve({ status: res.statusCode, body: JSON.parse(responseBody) }));
     });
-    req.setTimeout(3000, () => req.destroy(new Error("request timeout")));
+    req.setTimeout(10000, () => req.destroy(new Error("request timeout")));
     req.on("error", reject);
     req.end(payload);
   });

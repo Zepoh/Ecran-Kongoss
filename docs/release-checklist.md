@@ -10,7 +10,9 @@ Cette checklist s’applique à chaque version importante distribuée hors du d�
 - [ ] Matrice de compatibilité mise à jour.
 - [ ] Tests automatisés exécutés et limites connues consignées.
 - [ ] Test réel Windows–Windows associé à la version, ou absence explicitement déclarée.
+- [ ] Vidéo réelle conservée avec les PC, versions, réseau et scénario exacts, ou absence explicitement déclarée.
 - [ ] Installation, lancement, partage, désinstallation et reprise après échec vérifiés sur Windows.
+- [ ] Cinq retours externes indépendants recueillis avant toute annonce plus large.
 - [ ] Installeur Windows généré à partir du commit publié.
 - [ ] SHA-256 calculé et conservé dans les notes de release.
 

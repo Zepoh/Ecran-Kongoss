@@ -91,17 +91,22 @@ try {
   assert.equal(localInfo.maxProtocolVersion, 1);
   assert.ok(localInfo.capabilities.includes("discovery"));
 
-  await announce({ id: "peer-compatible", name: "Compatible", appVersion: "0.5.9", protocolVersion: 1, minProtocolVersion: 1, maxProtocolVersion: 1, capabilities: ["discovery", "signal-http", "webrtc-video", "ice-candidates", "casting-sessions", "multi-viewers"] });
+  await announce({ id: "peer-compatible", name: "Compatible 0.6.0", appVersion: "0.6.0", protocolVersion: 1, minProtocolVersion: 1, maxProtocolVersion: 1, capabilities: ["discovery", "signal-http", "webrtc-video", "ice-candidates", "casting-sessions", "multi-viewers"] });
+  await announce({ id: "peer-current", name: "Compatible 0.7.0", appVersion: "0.7.0", protocolVersion: 1, minProtocolVersion: 1, maxProtocolVersion: 1, capabilities: ["discovery", "signal-http", "webrtc-video", "ice-candidates", "casting-sessions", "multi-viewers"] });
   await announce({ id: "peer-limited", name: "Limited", appVersion: "0.5.6", protocolVersion: 1, minProtocolVersion: 1, maxProtocolVersion: 1, capabilities: ["discovery", "signal-http", "webrtc-video"] });
   await announce({ id: "peer-incompatible", name: "Incompatible", appVersion: "1.0.0", protocolVersion: 2, minProtocolVersion: 2, maxProtocolVersion: 2, capabilities: ["discovery", "signal-http", "webrtc-video", "ice-candidates", "casting-sessions", "multi-viewers"] });
   await announce({ id: "peer-legacy", name: "Legacy", appVersion: "0.5.5" });
 
   const compatible = await waitForPeer("peer-compatible");
+  const current = await waitForPeer("peer-current");
   const limited = await waitForPeer("peer-limited");
   const incompatible = await waitForPeer("peer-incompatible");
   const legacy = await waitForPeer("peer-legacy");
   assert.equal(compatible.compatibility.status, "compatible");
   assert.equal(compatible.compatibility.usable, true);
+  assert.equal(current.appVersion, "0.7.0");
+  assert.equal(current.compatibility.status, "compatible");
+  assert.equal(current.compatibility.negotiatedProtocolVersion, 1);
   assert.equal(limited.compatibility.status, "limited");
   assert.equal(limited.compatibility.usable, true);
   assert.equal(incompatible.compatibility.status, "incompatible");
