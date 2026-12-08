@@ -31,7 +31,10 @@ jobs:
           npm run ui-test
 
       - name: Build Windows installer
-        run: npm run package:windows
+        # The release job uploads the installer itself with gh below. Disable
+        # electron-builder's implicit tag publishing to avoid requiring a
+        # separate GH_TOKEN during the build step.
+        run: npm run package:windows -- --publish never
 
       - name: Calculate SHA-256
         shell: pwsh
