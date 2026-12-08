@@ -107,6 +107,10 @@ Le multibureau Windows est une expérience cible à expérimenter après le noya
 
 La branche `codex/ui-figma-shell-and-diagnostics` reprend les repères visuels utiles de la maquette Figma sans remplacer le parcours fonctionnel du PoC : navigation locale, rôles cast/stream, participants, sessions, confidentialité et diagnostic réseau réel. La validation inter-PC de ces états reste manuelle et devra être réalisée avec deux installations Windows.
 
+### Livraison 0.7.0 — parcours et reprise vidéo
+
+La livraison 0.7.0 applique ADR-0021 : le PC B est le seul point d’autorisation de la consultation, le PC A auto-accepte uniquement l’offre WebRTC correspondant à son clic « Regarder », et une seule reprise automatique est tentée après absence de première image. L’installeur ajoute une règle UDP média WebRTC application-scoped sur le profil privé ; le profil public reste fermé. La validation physique Windows–Windows, l’inspection réelle des règles pare-feu et la comparaison inter-versions restent à exécuter.
+
 ## Phase 5 — Interopérabilité
 
 Valider dans cet ordre : Windows–Windows, Linux–Windows, Windows–Linux, puis Linux–Linux. Pour chaque combinaison, tester découverte, autorisation, écran, fenêtre, première image, arrêt natif, redémarrage et logs.

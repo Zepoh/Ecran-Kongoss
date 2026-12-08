@@ -19,7 +19,7 @@ Les tests de mise à jour LAN viendront ensuite : source explicitement autorisé
 1. Deux instances sur un même LAN se découvrent sans Internet.
 2. La présence d’un PC ne donne pas automatiquement accès à son écran.
 3. L’émetteur choisit explicitement l’écran ou la fenêtre à partager.
-4. Le spectateur doit accepter la demande avant l’affichage.
+4. Le spectateur demande le flux avec « Regarder » ; l’émetteur accepte la demande et l’offre correspondante est ensuite acceptée automatiquement côté spectateur.
 5. Un flux vidéo sans audio est consultable sur un autre PC.
 6. L’émetteur peut arrêter la session.
 7. Le nom visible enregistré reste identique après rechargement de la page, redémarrage de l’agent et mise à jour du dépôt.
@@ -35,7 +35,7 @@ Les tests de mise à jour LAN viendront ensuite : source explicitement autorisé
 17. Une identité d’installation reste stable après redémarrage et un message inter-agent signé avec une signature invalide est rejeté.
 18. L’enveloppe Electron démarre l’agent, ouvre l’interface locale, empêche une seconde instance et arrête l’agent à la fermeture.
 19. Un paquet Windows NSIS démarre l’agent local sans `npm start` et son audit de production ne signale aucune vulnérabilité.
-20. Le script NSIS ne crée que les règles TCP 47890 et UDP 47891 sur le profil privé et prévoit leur suppression à la désinstallation.
+20. Le script NSIS crée les règles TCP 47890, UDP découverte 47891 et UDP média WebRTC temporaire, toutes limitées à l’application et au profil privé, puis les supprime à la désinstallation.
 21. Un pair doit être autorisé localement avant qu’une signalisation de session soit relayée ; l’autorisation persiste et peut être révoquée.
 22. Un message de signalisation vieux de plus de 30 secondes est rejeté et ne rejoint pas la file de session.
 23. Dans l’application Electron, une action de partage ouvre un choix de fenêtre ou d’écran et produit une piste vidéo sans erreur `Not supported`.
@@ -45,6 +45,8 @@ Les tests de mise à jour LAN viendront ensuite : source explicitement autorisé
 27. Le mode de débogage affiche les interfaces candidates, l’adresse annoncée, les ports, les pairs et la distinction TCP/WebRTC sans exposer le contenu vidéo.
 28. Le parcours user flow est testable de l’ouverture à l’arrêt, y compris refus, changement réseau, perte d’Internet avec LAN maintenu et arrêt natif.
 29. Le caster peut démarrer une diffusion sans spectateur, annoncer sa disponibilité, accepter ou refuser une demande, afficher le nombre et la liste des spectateurs, révoquer une session précise et arrêter toutes les sessions.
+30. Le parcours normal PC B → PC A ne demande qu’un clic « Diffuser », un clic « Regarder » et une autorisation sur PC B ; une offre spontanée ne doit jamais être auto-acceptée.
+31. Une absence de première image déclenche au plus une nouvelle tentative liée à la même session approuvée ; un second échec est journalisé et présenté comme diagnostic.
 
 ## Tests locaux reproductibles
 
@@ -78,6 +80,14 @@ Les tests de mise à jour LAN viendront ensuite : source explicitement autorisé
 - accepter deux spectateurs et vérifier le compteur, la liste et le schéma caster → spectateurs ;
 - révoquer un seul spectateur et vérifier que l’autre session continue ;
 - arrêter la diffusion et vérifier la disparition de l’annonce sur le LAN et la fermeture de toutes les sessions.
+
+### Parcours simplifié et reprise automatique
+
+- démarrer la diffusion sur le PC B ;
+- cliquer sur « Regarder » depuis le PC A, depuis la découverte puis depuis « Diffusions disponibles » ;
+- vérifier que le PC B reçoit une seule demande d’autorisation et que le PC A ne reçoit pas de second bouton « Accepter » pour l’offre `cast-viewer` correspondante ;
+- simuler ou provoquer une absence de première image, vérifier un seul événement `viewer-retry-requested`, puis vérifier la première image ou le diagnostic final ;
+- injecter une offre sans demande locale, avec un autre `sessionId`, un autre pair, un rôle absent ou une demande expirée : aucune auto-acceptation ne doit se produire.
 
 ## Matrice à exécuter réellement
 
