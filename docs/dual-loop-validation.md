@@ -4,7 +4,7 @@
 
 Écran-Kongoss utilise maintenant deux boucles séparées :
 
-1. **Boucle automatique locale** : rapide, répétable et indépendante des utilisateurs. Elle lance deux agents isolés sur la même machine, avec deux profils, deux identités, deux ports et deux adresses loopback (`127.0.0.2` et `127.0.0.3`). Elle vérifie la découverte dirigée, les métadonnées de protocole, l’autorisation, la signalisation, le refus d’un pair révoqué, l’indisponibilité d’un agent et la reprise après redémarrage.
+1. **Boucle automatique locale** : rapide, répétable et indépendante des utilisateurs. Elle lance deux agents isolés sur la même machine, avec deux profils, deux identités, deux ports HTTP et deux ports UDP, sur l’adresse loopback portable `127.0.0.1`. Elle vérifie la découverte dirigée, les métadonnées de protocole, l’autorisation, la signalisation, le refus d’un pair révoqué, l’indisponibilité d’un agent et la reprise après redémarrage.
 2. **Boucle de validation externe** : lente et non simulable. Elle exige le partage vidéo réel entre PC A et PC B, l’installation/pare-feu/désinstallation, une vidéo réelle et cinq retours anonymisés.
 
 La première boucle ne prétend pas prouver le fonctionnement WebRTC dans un vrai réseau. La seconde ne peut pas être remplie par des tests générés par l’IA.
@@ -15,6 +15,8 @@ La première boucle ne prétend pas prouver le fonctionnement WebRTC dans un vra
 npm run local-loop-test
 npm run external-gate-test
 ```
+
+Sur un Windows normal, ces commandes ne demandent pas de droits administrateur. Si un environnement d’exécution restreint renvoie `EACCES` sur une connexion `127.0.0.1`, le test doit être relancé hors de cette sandbox ; cette erreur ne doit jamais être comptée comme une réussite.
 
 Le contrôle externe réel est volontairement bloquant tant que le manifeste n’existe pas :
 
