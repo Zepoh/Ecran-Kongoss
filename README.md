@@ -83,7 +83,7 @@ Le script de démonstration sur deux PC physiques est dans [docs/demo-video-scri
 
 ## Retours et contribution
 
-Avant une annonce plus large, le projet doit recueillir cinq retours indépendants issus d’essais réels, notamment sur l’installation, la découverte, la première image, le plein écran, l’arrêt et la désinstallation. Utiliser le [modèle de retour GitHub](.github/ISSUE_TEMPLATE/feedback.md) sans publier de noms, adresses IP, SSID, clés ou captures sensibles.
+Avant une annonce plus large, le projet doit recueillir cinq retours indépendants issus d’essais réels, notamment sur l’installation, la découverte, la première image, le plein écran, l’arrêt et la désinstallation. Les testeurs peuvent répondre à l’[appel public pour cinq retours](https://github.com/Zepoh/Ecran-Kongoss/issues/1) ou utiliser le [modèle de retour GitHub](.github/ISSUE_TEMPLATE/feedback.md), sans publier de noms, adresses IP, SSID, clés ou captures sensibles.
 
 Voir [CONTRIBUTING.md](CONTRIBUTING.md), [docs/test-plan.md](docs/test-plan.md) et [docs/release-checklist.md](docs/release-checklist.md).
 
