@@ -1,0 +1,22 @@
+{
+  "releaseVersion": "0.7.0",
+  "physicalTest": {
+    "status": "pending",
+    "sharedVideo": false,
+    "firstImage": false,
+    "stopped": false,
+    "evidence": "TODO"
+  },
+  "installation": {
+    "status": "pending",
+    "installed": false,
+    "firewallChecked": false,
+    "uninstalled": false,
+    "evidence": "TODO"
+  },
+  "video": {
+    "status": "pending",
+    "evidence": "TODO"
+  },
+  "feedbacks": []
+}

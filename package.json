@@ -18,7 +18,10 @@
     "profile-test": "node test/profile-persistence.js",
     "network-diagnostics-test": "node test/network-diagnostics.js",
     "compatibility-test": "node test/version-compatibility.js",
-    "test": "npm run check && npm run desktop-lifecycle-test && npm run network-diagnostics-test && npm run compatibility-test && npm run smoke && npm run casting-test && npm run agent-test && npm run installer-test && npm run profile-test && npm run ui-test",
+    "local-loop-test": "node test/dual-loop-local.js",
+    "external-gate-test": "node test/external-validation-gate.js",
+    "external-validation-gate": "node scripts/validate-external-evidence.mjs",
+    "test": "npm run check && npm run desktop-lifecycle-test && npm run network-diagnostics-test && npm run compatibility-test && npm run local-loop-test && npm run external-gate-test && npm run smoke && npm run casting-test && npm run agent-test && npm run installer-test && npm run profile-test && npm run ui-test",
     "desktop-lifecycle-test": "node --experimental-vm-modules test/desktop-lifecycle.js",
     "visual-test": "electron test/journey-visual.cjs",
     "ui-test": "node test/ui-behavior.js"
