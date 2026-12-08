@@ -1,15 +1,55 @@
 {
   "name": "ecran-kongoss-poc",
-  "version": "0.1.0",
+  "version": "0.7.0",
   "private": true,
   "description": "Preuve de concept LAN First pour Écran-Kongoss",
+  "author": "Écran-Kongoss",
   "type": "module",
+  "main": "desktop/main.mjs",
   "scripts": {
     "start": "node src/server.js",
+    "desktop": "electron desktop/main.mjs",
+    "package:windows": "electron-builder --win nsis",
     "check": "node --check src/server.js && node --check src/public/app.js",
-    "smoke": "node test/smoke.js"
+    "smoke": "node test/smoke.js",
+    "casting-test": "node test/casting-protocol.js",
+    "agent-test": "node test/agent-lifecycle.js",
+    "installer-test": "node test/installer-script.js",
+    "profile-test": "node test/profile-persistence.js",
+    "network-diagnostics-test": "node test/network-diagnostics.js",
+    "compatibility-test": "node test/version-compatibility.js",
+    "test": "npm run check && npm run desktop-lifecycle-test && npm run network-diagnostics-test && npm run compatibility-test && npm run smoke && npm run casting-test && npm run agent-test && npm run installer-test && npm run profile-test && npm run ui-test",
+    "desktop-lifecycle-test": "node --experimental-vm-modules test/desktop-lifecycle.js",
+    "visual-test": "electron test/journey-visual.cjs",
+    "ui-test": "node test/ui-behavior.js"
   },
   "engines": {
     "node": ">=20"
+  },
+  "build": {
+    "appId": "org.ecrankongoss.desktop",
+    "productName": "Écran-Kongoss",
+    "files": [
+      "desktop/**/*",
+      "src/**/*",
+      "package.json"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "icon": "src/public/assets/ecran-kongoss-logo.png",
+    "win": {
+      "target": "nsis"
+    },
+    "nsis": {
+      "include": "build/installer.nsh",
+      "oneClick": false,
+      "perMachine": true,
+      "allowToChangeInstallationDirectory": true
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0"
   }
 }

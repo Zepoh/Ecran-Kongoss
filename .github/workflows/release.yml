@@ -1,0 +1,64 @@
+name: Build Windows release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout tagged source
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run release checks
+        run: |
+          npm run check
+          npm run compatibility-test
+          npm run ui-test
+
+      - name: Build Windows installer
+        # The release job uploads the installer itself with gh below. Disable
+        # electron-builder's implicit tag publishing to avoid requiring a
+        # separate GH_TOKEN during the build step.
+        run: npm run package:windows -- --publish never
+
+      - name: Calculate SHA-256
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem -LiteralPath "dist" -Filter "Écran-Kongoss Setup *.exe" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          if (-not $installer) { throw "Windows installer was not generated." }
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $installer.FullName).Hash
+          "INSTALLER=$($installer.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "SHA256=$hash" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "Installer: $($installer.Name)" | Out-File -FilePath release-summary.txt -Encoding utf8
+          "SHA-256: $hash" | Out-File -FilePath release-summary.txt -Encoding utf8 -Append
+
+      - name: Create GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = $env:GITHUB_REF_NAME.TrimStart('v')
+          $notesPath = "docs/releases/$version.md"
+          if (Test-Path $notesPath) {
+            $notes = Get-Content -Raw -LiteralPath $notesPath
+          } else {
+            $notes = "Voir le changelog et les validations du commit $env:GITHUB_SHA."
+          }
+          $notes = "$notes`n`n$(Get-Content -Raw -LiteralPath release-summary.txt)"
+          $notes | Out-File -FilePath release-body.md -Encoding utf8
+          gh release create $env:GITHUB_REF_NAME $env:INSTALLER --title "Écran-Kongoss $env:GITHUB_REF_NAME" --notes-file release-body.md --verify-tag

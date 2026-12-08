@@ -11,10 +11,11 @@
 
 Le prototype actuel n’a pas de dépendance npm externe obligatoire. `npm install` n’est donc pas nécessaire pour ce premier socle.
 
-## Test d’interopérabilité recommandé
+## Test initial retenu
 
-- un PC Windows ;
-- un PC Linux récent, par exemple Ubuntu ou Debian ;
+Pour réduire le coût matériel du premier parcours, la validation commence par deux PC Windows. Linux reste une cible d’interopérabilité de la phase suivante, pas une exigence bloquante du premier test.
+
+- deux PC Windows 10/11 ;
 - 4 Go de RAM minimum par PC, 8 Go recommandés pour travailler confortablement ;
 - CPU compatible avec l’encodage vidéo matériel si disponible ;
 - réseau local commun, Wi-Fi ou Ethernet, sans isolation des clients ;
@@ -37,4 +38,4 @@ Ces valeurs doivent venir de tests exécutés, pas d’estimations de conception
 
 ## Évolution possible
 
-Si l’expérience navigateur locale devient trop lourde ou trop contraignante, le même cœur réseau pourra être emballé dans une application desktop Electron ou Tauri. Ce choix ne doit intervenir qu’après les mesures du PoC : il ajouterait une couche de distribution, de permissions et de maintenance.
+Si l’expérience navigateur locale devient trop lourde ou trop contraignante, comparer une application desktop native C++/Qt avec le socle actuel. Electron et Tauri sont des options d’emballage hybrides, pas des applications 100 % natives. Ce choix ne doit intervenir qu’après les mesures du PoC : il ajouterait une couche de distribution, de permissions et de maintenance.

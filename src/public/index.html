@@ -4,48 +4,65 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Écran-Kongoss — PoC LAN</title>
-    <style>
-      :root { color-scheme: light; font-family: system-ui, sans-serif; background: #f4f6f8; color: #17212b; }
-      body { max-width: 1100px; margin: 0 auto; padding: 24px; }
-      header, section { background: white; border: 1px solid #dbe1e6; border-radius: 12px; padding: 18px; margin-bottom: 16px; }
-      h1 { margin: 0 0 6px; font-size: 1.5rem; } h2 { font-size: 1.1rem; margin-top: 0; }
-      .muted { color: #64717d; font-size: .92rem; } .status { padding: 8px 10px; background: #eef5ff; border-radius: 8px; }
-      .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; } input { padding: 8px; border: 1px solid #bcc7d1; border-radius: 6px; }
-      button { border: 0; background: #1664c0; color: white; padding: 8px 12px; border-radius: 6px; cursor: pointer; }
-      button.secondary { background: #e8edf2; color: #17212b; } button.danger { background: #b3261e; }
-      .peer, .request, .stream { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; border-top: 1px solid #e5e9ed; padding: 12px 0; }
-      video { width: min(100%, 720px); max-height: 480px; background: #101418; border-radius: 8px; display: block; }
-      .hidden { display: none; } .error { color: #b3261e; }
-    </style>
+    <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
-    <header>
-      <h1>Écran-Kongoss</h1>
-      <div class="muted">Preuve de concept LAN First — vidéo uniquement, sans audio</div>
-      <p id="status" class="status">Initialisation…</p>
-      <div class="row">
-        <label for="name">Nom visible</label>
-        <input id="name" maxlength="80" />
-        <button id="save-name" class="secondary">Enregistrer</button>
+    <div class="app-shell">
+      <header class="app-header">
+        <div class="brand"><a class="brand-name" href="#" data-flow-step-target="configuration" aria-label="Écran-Kongoss — configuration réseau">écran-kongoss</a></div>
+        <div class="network-context" aria-label="Réseau utilisé"><span class="network-kind" id="network-link-type">via le réseau local</span><strong id="network-ssid">Réseau local</strong><span class="network-icon" id="network-interface-icon" aria-hidden="true"><img src="/assets/wifi.svg" alt="" /></span></div>
+        <span id="network-state" class="network-status" role="status">Recherche des participants…</span>
+        <div class="identity-chip"><strong id="identity-name">Mon PC</strong> · Mon PC</div>
+        <a class="help-link" href="#aide" data-open-help>Aide</a>
+      </header>
+      <div class="workspace">
+        <main class="main-content">
+          <nav class="flow-progress" aria-label="Parcours Écran-Kongoss">
+            <button class="flow-step active" data-flow-step="configuration" aria-current="step"><span class="flow-step-number">1</span><span><strong>Configuration réseau</strong><span>En cours</span></span></button>
+            <button class="flow-step" data-flow-step="discovery"><span class="flow-step-number">2</span><span><strong>Découverte réseau</strong><span>À venir</span></span></button>
+            <button class="flow-step" data-flow-step="sharing"><span class="flow-step-number">3</span><span><strong>Partage du flux vidéo</strong><span>À venir</span></span></button>
+          </nav>
+          <p id="status" class="status" role="status">Initialisation…</p>
+          <section class="hero" id="identity-settings">
+            <div><p class="eyebrow" id="flow-eyebrow">Étape 1 · Configuration réseau</p><h1 id="flow-title">Configurons votre réseau.</h1><p id="flow-description" class="hero-description">Identifiez votre PC, choisissez votre interface et vérifiez la connexion avant de continuer.</p></div>
+            <p id="role" class="role role-none">Rôle actuel : AUCUN PARTAGE</p>
+            <div class="utility-row cast-controls" id="share-controls"><button id="stop-cast" class="danger hidden">Arrêter ma diffusion</button><span id="cast-state" class="cast-state">Aucune diffusion locale active.</span></div>
+          </section>
+          <section id="network-setup-card" class="network-setup flow-section" data-flow-section="configuration">
+            <div class="network-setup-card">
+              <h2>Votre connexion</h2>
+              <div class="identity-form"><label for="name">Nom visible sur le réseau</label><div class="field-actions"><input id="name" maxlength="80" /><button id="save-name" class="secondary">Enregistrer</button></div><span class="muted">Pour être reconnu par les autres participants.</span></div>
+              <div class="interface-picker"><label for="interface-select">Interface réseau utilisée</label><div class="field-actions"><select id="interface-select" aria-describedby="interface-selection-status"><option value="auto">Automatique (recommandé)</option></select><button id="interface-apply" class="secondary">Appliquer</button></div><span id="interface-selection-status" aria-live="polite">La route IPv4 active est privilégiée automatiquement.</span></div>
+            </div>
+            <aside id="network-situation" class="network-situation"><h3 id="network-situation-title">Aucun participant découvert sur le réseau local</h3><p id="network-situation-copy">L’agent local fonctionne. Le réseau et la découverte UDP sont à vérifier.</p><span id="network-situation-state" class="network-situation-state">À vérifier</span></aside>
+          </section>
+          <section id="debug-section" class="diagnostic-panel flow-section" data-flow-section="configuration">
+            <div class="diagnostic-head"><div><h2>Vérifications techniques</h2><p id="diagnostic-summary">Résumé local priorisé ; le premier point à vérifier est mis en évidence.</p></div><div class="utility-row"><button id="debug-toggle" class="secondary hidden">Afficher les détails réseau</button><button id="debug-refresh" class="secondary">Actualiser</button></div></div>
+            <div class="diagnostic-grid"><div class="diagnostic-card"><span>Agent local</span><strong id="diagnostic-local">En attente…</strong></div><div class="diagnostic-card"><span>Interface annoncée</span><strong id="diagnostic-interface">En attente…</strong></div><div class="diagnostic-card"><span>Réseau / SSID</span><strong id="diagnostic-network">En attente…</strong></div><div class="diagnostic-card"><span>Découverte UDP</span><strong id="diagnostic-discovery">En attente…</strong></div><div class="diagnostic-card"><span>Participants connus</span><strong id="diagnostic-peers">En attente…</strong></div></div>
+            <ol id="diagnostic-steps" class="diagnostic-steps" aria-live="polite"><li class="diagnostic-step pending"><div><strong>Diagnostic local</strong><span>En attente</span></div><p>Actualisez pour mesurer le réseau.</p></li></ol>
+            <details id="debug-details" class="diagnostic-details"><summary>Détails techniques <span>7 contrôles · Afficher ⌄</span></summary><pre id="debug-output" class="debug">Diagnostic en attente…</pre></details>
+            <div class="diagnostic-footer"><strong id="known-participants">Participants connus : aucun participant</strong><span class="refresh-status" aria-live="polite">Dernière actualisation : aucune</span></div>
+          </section>
+          <div class="content-grid flow-section flow-hidden" id="participants-section" data-flow-section="discovery">
+            <section class="discovery-panel" aria-label="Participants découverts sur le LAN"><div id="discovery-toolbar" class="discovery-toolbar"><input id="peer-search" type="search" placeholder="Rechercher un collègue…" aria-label="Rechercher un collègue" /><button id="refresh-network" class="outline">Actualiser</button></div><div id="discovery-summary" class="discovery-summary"><strong id="discovery-count">0 participant sur le réseau</strong><p>Pour qu’un PC puisse échanger un flux vidéo, il doit être sur le même réseau local que vous. L’adresse IP de ce PC est : <strong id="local-address">En attente…</strong>.</p></div><div id="peers"><div class="peer-empty"><span class="empty-count">0 participant sur le réseau</span><h3>Aucun participant trouvé</h3><p>Aucun autre PC n’a été trouvé sur le réseau local.<br />Pour permettre le partage entre PC, vérifiez votre configuration réseau<br />ainsi que celle des participants qui n’apparaissent pas encore.</p><button type="button" data-flow-step-target="configuration">Configurer le réseau</button></div></div></section>
+            <details id="trust-panel" class="trust-panel"><summary>Comment autoriser un partage ?</summary><div class="trust-steps"><div class="trust-step"><span class="trust-step-number">1</span><span><strong>Autoriser le PC</strong><span>Vérifiez l’identité du participant avant de l’autoriser.</span></span></div><div class="trust-step"><span class="trust-step-number">2</span><span><strong>Accepter la consultation</strong><span>L’émetteur accepte chaque demande de flux.</span></span></div></div></details>
+          </div>
+          <section id="available-casts-section" class="sharing-page flow-section flow-hidden" data-flow-section="sharing"><div class="panel-heading"><div><h1>Partage vidéo</h1><p>Diffusez votre écran ou regardez un flux sur le réseau local.</p></div></div><div class="share-launch-card"><span class="share-launch-icon" aria-hidden="true"><img src="/assets/launch.svg" alt="" /></span><div><h3>Votre écran, sur le réseau</h3><p>Choisissez un écran ou une fenêtre à diffuser.</p></div><button id="start-cast">Diffuser mon écran</button></div><div class="available-casts-head"><div class="available-casts-title"><h2>Diffusions disponibles</h2><span id="available-casts-count" class="state-chip ok">0</span></div><button id="refresh-network-sharing" class="outline">Actualiser</button></div><div id="available-casts" class="available-casts-list"></div><p class="refresh-status" aria-live="polite"></p></section>
+          <section id="help-section" class="help-card flow-section" data-flow-section="configuration"><h2>Besoin d’aide ?</h2><p>Les logs sont supprimés après 24 h. Copiez-les ou téléchargez-les pour faciliter le diagnostic.<br />Vous pouvez <a href="#aide" class="help-inline-link" data-open-help>cliquer ici</a> pour plus d’informations.</p><div class="logs"><button id="copy-logs" class="secondary">Copier les logs des dernières 24 h</button><button id="download-logs" class="secondary">Télécharger les logs</button><span id="logs-status" class="logs-status">Les logs restent sur ce PC et sont supprimés après 24 h.</span></div></section>
+          <section id="aide" class="help-page hidden" aria-labelledby="help-title">
+            <h1 id="help-title" tabindex="-1">Aide</h1>
+            <div class="help-placeholder">
+              <h2>Page d’aide en préparation</h2>
+              <p>La présentation et le contenu de cette page seront complétés prochainement.</p>
+              <button id="help-back" class="secondary" type="button">Revenir à l’écran précédent</button>
+            </div>
+          </section>
+          <section id="requests-section" class="hidden"><h2>Demandes de consultation</h2><div id="requests"></div></section>
+          <section id="streams-section" class="hidden flow-section" data-flow-section="sharing"><div id="cast-overview" class="cast-overview hidden"><div class="cast-overview-heading"><h1>Vous diffusez sur le réseau</h1><span class="state-chip ok">● En direct</span><p>Les autres PC du réseau local peuvent regarder votre diffusion.</p></div><div class="cast-overview-grid"><div class="cast-preview-card"><div id="cast-overview-source" class="share-source"></div><video id="cast-preview" autoplay muted playsinline></video><form id="cast-title-form" class="cast-title-form"><label for="cast-title">Titre de la diffusion</label><input id="cast-title" maxlength="140" /><button class="secondary" type="submit">Enregistrer</button></form><div id="cast-overview-status" class="cast-count" role="status"></div></div><dl class="cast-parameters"><h2>Paramètres vidéo</h2><div><dt>Résolution</dt><dd id="cast-resolution">En attente</dd></div><div><dt>Format</dt><dd id="cast-format">—</dd></div><div><dt>Fréquence</dt><dd id="cast-framerate">En attente</dd></div><div><dt>Débit vidéo</dt><dd id="cast-bitrate">—</dd></div><div><button id="stop-cast-panel" class="danger">Arrêter la diffusion</button></div></dl></div><h2 class="viewers-title">PC connectés à votre flux <span id="cast-viewers-count" class="cast-count"></span></h2><ul id="cast-viewers" class="viewer-list"></ul><div id="cast-topology" class="topology" aria-label="Schéma du caster et des spectateurs"></div></div><div id="streams"></div></section>
+          <footer class="footer"><span>LAN prioritaire · Sans audio · Aucun contrôle à distance</span><span><span id="app-version">Version en attente</span> · Les journaux restent locaux et sont supprimés après 24 h.</span></footer>
+        </main>
       </div>
-    </header>
-
-    <section>
-      <h2>Participants découverts sur le LAN</h2>
-      <p class="muted">La présence d’un participant ne donne pas accès à son écran.</p>
-      <div id="peers"></div>
-    </section>
-
-    <section id="requests-section" class="hidden">
-      <h2>Demandes de consultation</h2>
-      <div id="requests"></div>
-    </section>
-
-    <section id="streams-section" class="hidden">
-      <h2>Sessions</h2>
-      <div id="streams"></div>
-    </section>
-
+    </div>
     <script type="module" src="/app.js"></script>
   </body>
 </html>
