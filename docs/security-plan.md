@@ -49,6 +49,8 @@ La dépendance de production est contrôlée séparément de l’outillage de pa
 - ces overrides dépassent les plages déclarées par certains outils Electron : ils sont donc réévalués à chaque mise à jour de `electron-builder`, avec `npm test` et un packaging NSIS obligatoires ;
 - ces dépendances de build ne sont pas embarquées dans l’application distribuée, mais leur intégrité reste suivie pour protéger la chaîne de distribution.
 
+Le 8 décembre 2026, le message de push GitHub indiquait encore trois alertes modérées Dependabot, alors que l’audit npm du checkout courant retournait zéro vulnérabilité. Le détail Dependabot n’est pas accessible via la connexion GitHub utilisée ici ; ces alertes restent donc ouvertes jusqu’à une nouvelle analyse GitHub confirmant leur disparition.
+
 Une alerte de dépendance ne doit pas être masquée pour rendre le tableau vert : elle doit être classée par périmètre, corrigée lorsque la correction est compatible, ou documentée avec une décision de risque.
 
 ## Tests de sécurité
