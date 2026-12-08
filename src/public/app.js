@@ -68,8 +68,11 @@ const connections = new Map();
 const pendingCandidates = new Map();
 const localCandidateFlushers = new Map();
 const pendingViewerRequests = new Map();
+const viewerSessions = new Map();
+const viewerRetryTimers = new Map();
 const requests = new Map();
 const castRequests = new Map();
+const approvedCastSessions = new Map();
 const localShares = new Map();
 const peerNames = new Map();
 const peerRecords = new Map();
@@ -93,6 +96,8 @@ let helpReturnFocus = null;
 let helpReturnScroll = 0;
 let lastDiagnosticReport = null;
 const automaticConnectivityTested = new Set();
+const STREAM_REQUEST_TTL_MS = 30_000;
+const FIRST_FRAME_TIMEOUT_MS = 8_000;
 
 const escapeHtml = (value) => String(value).replace(/[&<>'"]/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" }[character]));
 
@@ -494,6 +499,7 @@ async function stopCasting(reason = "user") {
   if (!cast || cast.stopping) return;
   cast.stopping = true;
   for (const sessionId of [...cast.viewers.keys()]) stopLocalShare(sessionId, `cast-${reason}`);
+  approvedCastSessions.clear();
   cast.stream.getTracks().forEach((track) => track.stop());
   activeCast = null;
   try { await setCastState(false); } catch (error) { logActivity("cast-state-update-failed", { active: false, message: error.message }); }
@@ -1133,39 +1139,26 @@ function stopOutboundMonitor(sessionId) {
   outboundMonitors.delete(sessionId);
 }
 
-function watchForRemoteVideoTrack(sessionId, peerId, connection) {
-  setTimeout(async () => {
-    if (connections.get(sessionId) !== connection || document.querySelector(`[data-stream="${CSS.escape(sessionId)}"]`)) return;
-    let stats;
-    try { stats = await connection.getStats(); } catch { stats = null; }
-    const receiverTracks = connection.getReceivers().map((receiver) => receiver.track).filter(Boolean);
-    const transceivers = connection.getTransceivers().map((transceiver) => `${transceiver.receiver.track.kind}:${transceiver.direction}:${transceiver.currentDirection || "pending"}`).join(",") || "aucun transceiver";
-    logActivity("remote-video-track-timeout", {
-      role: "receiver",
-      sessionId,
-      peerId,
-      connectionState: connection.connectionState,
-      iceConnectionState: connection.iceConnectionState,
-      signalingState: connection.signalingState,
-      receivers: receiverTracks.map((track) => `${track.kind}:${track.readyState}:${track.muted ? "muted" : "live"}`).join(",") || "aucun récepteur vidéo",
-      transceivers,
-      ...summarizeIceTransport(stats),
-    });
-    recordWebRtcSessionEvidence(sessionId, { phase: "timeout", failure: "Aucune piste vidéo distante après 10 s" });
-    setStatus(`Aucune piste vidéo distante après 10 s (${connection.iceConnectionState}, ${connection.connectionState}). Consultez les diagnostics réseau.`, connection.iceConnectionState !== "connected" && connection.iceConnectionState !== "completed");
-  }, 10000);
-}
-
 function stopReceivedStream(sessionId, reason = "user", notifyPeer = true) {
   const wrapper = document.querySelector(`[data-stream="${CSS.escape(sessionId)}"]`);
-  const peerId = wrapper?.dataset.peerId;
+  const peerId = wrapper?.dataset.peerId || viewerSessions.get(sessionId)?.peerId;
   if (notifyPeer && peerId) signal(peerId, sessionId, "share-stopped", { reason }).catch(() => {});
   logActivity("share-stopped", { role: "receiver", sessionId, peerId, reason });
+  const retrying = reason === "automatic-retry";
+  const retryTimer = viewerRetryTimers.get(sessionId);
+  if (retryTimer) clearTimeout(retryTimer);
+  viewerRetryTimers.delete(sessionId);
   stopQualityMonitor(sessionId);
   localCandidateFlushers.delete(sessionId);
   connections.get(sessionId)?.close();
   connections.delete(sessionId);
   clearWebRtcSessionEvidence(sessionId, { preserveFailure: reason === "connection-ended" });
+  requests.delete(sessionId);
+  pendingCandidates.delete(sessionId);
+  if (!retrying) {
+    viewerSessions.delete(sessionId);
+    if (pendingViewerRequests.get(peerId) === sessionId) pendingViewerRequests.delete(peerId);
+  }
   wrapper?.remove();
   updateStreamsVisibility();
   updateRole();
@@ -1197,6 +1190,14 @@ function addStream(peerId, sessionId, stream) {
   const confirmRenderedFrame = (metadata = {}) => {
     if (firstFrameRendered) return;
     firstFrameRendered = true;
+    const viewerSession = viewerSessions.get(sessionId);
+    if (viewerSession) {
+      viewerSession.firstFrameConfirmed = true;
+      viewerSession.awaitingRetryOffer = false;
+    }
+    const retryTimer = viewerRetryTimers.get(sessionId);
+    if (retryTimer) clearTimeout(retryTimer);
+    viewerRetryTimers.delete(sessionId);
     recordWebRtcSessionEvidence(sessionId, { phase: "first-frame", firstFrameConfirmed: true, frameWidth: video.videoWidth, frameHeight: video.videoHeight });
     setSessionState(sessionId, `Image décodée (${video.videoWidth}×${video.videoHeight}) — ${peerLabel(peerId)} confirme la lecture.`);
     logActivity("first-frame-rendered", { role: "receiver", sessionId, peerId, width: video.videoWidth, height: video.videoHeight, mediaTime: metadata.mediaTime ?? null, presentedFrames: metadata.presentedFrames ?? null });
@@ -1219,29 +1220,6 @@ function addStream(peerId, sessionId, stream) {
     }
   };
   video.onpause = () => { if (!video.ended) pauseButton.textContent = "Reprendre"; };
-  setTimeout(async () => {
-    if (firstFrameRendered || !document.contains(wrapper)) return;
-    const connection = connections.get(sessionId);
-    let stats;
-    try { stats = await connection?.getStats(); } catch { stats = null; }
-    if (firstFrameRendered || !document.contains(wrapper)) return;
-    let inbound;
-    stats?.forEach?.((stat) => { if (stat.type === "inbound-rtp" && (stat.kind === "video" || stat.mediaType === "video")) inbound = stat; });
-    const iceState = connection?.iceConnectionState || "unknown";
-    const message = ["failed", "disconnected"].includes(iceState)
-      ? `Aucune image reçue : transport WebRTC ${iceState}. Le réseau peut filtrer UDP.`
-      : inbound?.bytesReceived > 0 && (inbound.framesDecoded || 0) === 0
-        ? "Des données vidéo arrivent, mais aucune image n’est décodée. Vérifiez l’encodeur et le décodage vidéo."
-        : inbound?.framesDecoded > 0
-          ? "Des images sont décodées, mais le lecteur ne les affiche pas. Vérifiez la lecture locale."
-          : connection?.connectionState === "connected"
-            ? "WebRTC est connecté, mais aucune donnée vidéo n’arrive. Vérifiez l’émission sur l’autre PC."
-            : "Aucune première image après 8 s. Vérifiez l’état ICE, les candidats UDP et l’émission sur l’autre PC.";
-    const tracks = videoTracks.map((track) => `${track.kind}:${track.readyState}:${track.muted ? "muted" : "live"}`).join(",");
-    setSessionState(sessionId, message, true);
-    logActivity("video-first-frame-timeout", { role: "receiver", sessionId, peerId, readyState: video.readyState, networkState: video.networkState, paused: video.paused, userPaused, videoWidth: video.videoWidth, videoHeight: video.videoHeight, connectionState: connection?.connectionState || "unknown", iceConnectionState: iceState, bytesReceived: inbound?.bytesReceived ?? null, packetsReceived: inbound?.packetsReceived ?? null, framesReceived: inbound?.framesReceived ?? null, framesDecoded: inbound?.framesDecoded ?? null, tracks, ...summarizeIceTransport(stats) });
-    recordWebRtcSessionEvidence(sessionId, { phase: "timeout", firstFrameConfirmed: false, failure: "Délai dépassé sans première image", bytesReceived: inbound?.bytesReceived ?? null, framesDecoded: inbound?.framesDecoded ?? null });
-  }, 8000);
   video.onerror = () => {
     setSessionState(sessionId, "Erreur de lecture du flux vidéo.", true);
     logActivity("video-playback-error", { role: "receiver", sessionId, peerId, code: video.error?.code || null, message: video.error?.message || null, readyState: video.readyState, networkState: video.networkState });
@@ -1304,6 +1282,8 @@ function addLocalShare(peerId, sessionId, stream, connection, { stopTracks = tru
 function stopLocalShare(sessionId, reason = "user", notifyPeer = true) {
   const share = localShares.get(sessionId);
   if (!share || stoppingShares.has(sessionId)) return;
+  const approval = approvedCastSessions.get(sessionId);
+  const preserveApproval = reason === "connection-ended" && share.viewer && approval && !approval.retryUsed;
   stoppingShares.add(sessionId);
   stopOutboundMonitor(sessionId);
   if (notifyPeer) signal(share.peerId, sessionId, "share-stopped", { reason }).catch(() => {});
@@ -1314,10 +1294,74 @@ function stopLocalShare(sessionId, reason = "user", notifyPeer = true) {
   share.connection.close();
   localShares.delete(sessionId);
   activeCast?.viewers.delete(sessionId);
+  if (!preserveApproval) approvedCastSessions.delete(sessionId);
   document.querySelector(`[data-local-stream="${CSS.escape(sessionId)}"]`)?.remove();
   renderCastOverview();
   refreshPeers();
   stoppingShares.delete(sessionId);
+}
+
+function clearViewerRetryTimer(sessionId) {
+  const timer = viewerRetryTimers.get(sessionId);
+  if (timer) clearTimeout(timer);
+  viewerRetryTimers.delete(sessionId);
+}
+
+async function retryViewerSession(sessionId, peerId, connection, source = "first-frame-timeout") {
+  const viewerSession = viewerSessions.get(sessionId);
+  if (!viewerSession || viewerSession.peerId !== peerId || viewerSession.autoAccepted !== true || viewerSession.retryAttempted || viewerSession.attempt >= 2) return false;
+  if (connections.get(sessionId) !== connection) return false;
+  viewerSession.retryAttempted = true;
+  viewerSession.attempt = 2;
+  viewerSession.awaitingRetryOffer = true;
+  pendingViewerRequests.set(peerId, sessionId);
+  clearViewerRetryTimer(sessionId);
+  let stats;
+  try { stats = await connection.getStats(); } catch { stats = null; }
+  let inbound;
+  stats?.forEach?.((stat) => { if (stat.type === "inbound-rtp" && (stat.kind === "video" || stat.mediaType === "video")) inbound = stat; });
+  const iceState = connection.iceConnectionState || "unknown";
+  const tracks = connection.getReceivers().map((receiver) => receiver.track).filter(Boolean).map((track) => `${track.kind}:${track.readyState}:${track.muted ? "muted" : "live"}`).join(",") || "aucun récepteur vidéo";
+  logActivity("video-first-frame-timeout", { role: "receiver", sessionId, peerId, source, attempt: viewerSession.attempt - 1, connectionState: connection.connectionState, iceConnectionState: iceState, bytesReceived: inbound?.bytesReceived ?? null, packetsReceived: inbound?.packetsReceived ?? null, framesReceived: inbound?.framesReceived ?? null, framesDecoded: inbound?.framesDecoded ?? null, tracks, ...summarizeIceTransport(stats) });
+  stopReceivedStream(sessionId, "automatic-retry", false);
+  recordWebRtcSessionEvidence(sessionId, { phase: "timeout", firstFrameConfirmed: false, failure: "Délai dépassé sans première image ; nouvelle tentative automatique", bytesReceived: inbound?.bytesReceived ?? null, framesDecoded: inbound?.framesDecoded ?? null, attempt: viewerSession.attempt });
+  setStatus(`Aucune première image. Nouvelle tentative automatique avec ${peerLabel(peerId)}…`);
+  try {
+    await signal(peerId, sessionId, "stream-retry-request", { attempt: viewerSession.attempt, requestedAt: Date.now(), reason: "no-first-frame", originalSessionId: sessionId }, { purpose: "cast-viewer-retry" });
+    logActivity("viewer-retry-requested", { role: "receiver", sessionId, peerId, attempt: viewerSession.attempt });
+    await refreshPeers();
+    return true;
+  } catch (error) {
+    viewerSession.awaitingRetryOffer = false;
+    if (pendingViewerRequests.get(peerId) === sessionId) pendingViewerRequests.delete(peerId);
+    logActivity("viewer-retry-failed", { role: "receiver", sessionId, peerId, attempt: viewerSession.attempt, message: error.message || "Nouvelle tentative impossible" });
+    setSessionState(sessionId, `Nouvelle tentative impossible : ${error.message || "signalisation indisponible"}`, true);
+    setStatus(`Le partage avec ${peerLabel(peerId)} n’a pas pu être relancé.`, true);
+    return false;
+  }
+}
+
+async function handleViewerFirstFrameTimeout(sessionId, peerId, connection, source) {
+  const viewerSession = viewerSessions.get(sessionId);
+  if (!viewerSession || viewerSession.autoAccepted !== true || connections.get(sessionId) !== connection || viewerSession.firstFrameConfirmed) return;
+  const retried = await retryViewerSession(sessionId, peerId, connection, source);
+  if (retried || connections.get(sessionId) !== connection) return;
+  const message = ["failed", "disconnected"].includes(connection.iceConnectionState)
+    ? `Aucune image reçue : transport WebRTC ${connection.iceConnectionState}. Le réseau peut filtrer UDP.`
+    : connection.connectionState === "connected"
+      ? "WebRTC est connecté, mais aucune donnée vidéo n’arrive. Vérifiez l’émission sur l’autre PC."
+      : "Aucune première image après la nouvelle tentative. Vérifiez l’état ICE, les candidats UDP et l’émission sur l’autre PC.";
+  setSessionState(sessionId, message, true);
+  logActivity("video-first-frame-retry-exhausted", { role: "receiver", sessionId, peerId, attempt: viewerSession.attempt, connectionState: connection.connectionState, iceConnectionState: connection.iceConnectionState });
+  recordWebRtcSessionEvidence(sessionId, { phase: "timeout", firstFrameConfirmed: false, failure: "Délai dépassé après la nouvelle tentative" });
+}
+
+function scheduleViewerFirstFrameTimeout(sessionId, peerId, connection) {
+  clearViewerRetryTimer(sessionId);
+  viewerRetryTimers.set(sessionId, setTimeout(() => {
+    viewerRetryTimers.delete(sessionId);
+    handleViewerFirstFrameTimeout(sessionId, peerId, connection, "first-frame-timeout").catch((error) => logActivity("viewer-retry-handler-failed", { role: "receiver", sessionId, peerId, message: error.message || "Gestion de la nouvelle tentative échouée" }));
+  }, FIRST_FRAME_TIMEOUT_MS));
 }
 
 function makeConnection(peerId, sessionId, role = "unknown") {
@@ -1400,7 +1444,8 @@ function makeConnection(peerId, sessionId, role = "unknown") {
       if (connection.connectionState === "closed") stopOutboundMonitor(sessionId);
       if (role === "emitter" && localShares.has(sessionId)) stopLocalShare(sessionId, "connection-ended", false);
     }
-    if (["failed", "closed", "disconnected"].includes(connection.connectionState)) setStatus(`Session avec ${peerLabel(peerId)} : ${connection.connectionState}`, connection.connectionState === "failed");
+    const retryPending = role === "receiver" && viewerSessions.get(sessionId)?.awaitingRetryOffer;
+    if (["failed", "closed", "disconnected"].includes(connection.connectionState) && !retryPending) setStatus(`Session avec ${peerLabel(peerId)} : ${connection.connectionState}`, connection.connectionState === "failed");
   };
   connection.ontrack = ({ streams, track }) => {
     logActivity("remote-video-track-received", { role, sessionId, peerId, kind: track?.kind || null, trackId: track?.id || null, readyState: track?.readyState || null, muted: track?.muted ?? null, streamCount: streams?.length || 0 });
@@ -1428,19 +1473,50 @@ async function requestStream(peerId) {
     setStatus(`Une consultation est déjà en cours ou en attente avec ${peerLabel(peerId)}.`);
     return;
   }
+  const requestedAt = Date.now();
+  viewerSessions.set(sessionId, { peerId, requestedAt, attempt: 1, retryAttempted: false, autoAccepted: false, firstFrameConfirmed: false, awaitingRetryOffer: false });
   pendingViewerRequests.set(peerId, sessionId);
   refreshPeers();
   logActivity("stream-requested", { role: "receiver", sessionId, peerId });
   try {
-    await signal(peerId, sessionId, "stream-request", { requestedAt: Date.now() });
+    await signal(peerId, sessionId, "stream-request", { requestedAt });
     await refreshPeers();
     setStatus(`Demande envoyée à ${peerLabel(peerId)}. En attente de l’acceptation.`);
   } catch (error) {
     pendingViewerRequests.delete(peerId);
+    viewerSessions.delete(sessionId);
     await refreshPeers();
     scheduleDiagnosticsRefresh();
     logActivity("stream-request-failed", { role: "receiver", sessionId, peerId, message: error.message || "Demande annulée" });
     setStatus(error.message || "Partage annulé", true);
+  }
+}
+
+async function createApprovedCastOffer(sessionId, approval) {
+  if (!activeCast) throw new Error("La diffusion est terminée.");
+  const connection = makeConnection(approval.peerId, sessionId, "emitter");
+  try {
+    activeCast.stream.getTracks().forEach((track) => {
+      connection.addTrack(track, activeCast.stream);
+      logActivity("outbound-video-track-added", { role: "emitter", sessionId, peerId: approval.peerId, attempt: approval.attempt, ...describeVideoTrack(track) });
+    });
+    const offer = await connection.createOffer();
+    await connection.setLocalDescription(offer);
+    logActivity("local-description-set", { role: "emitter", sessionId, peerId: approval.peerId, attempt: approval.attempt, descriptionType: connection.localDescription?.type || null, iceGatheringState: connection.iceGatheringState, signalingState: connection.signalingState });
+    await waitForIceGatheringComplete(connection, sessionId, approval.peerId, "emitter");
+    await signal(approval.peerId, sessionId, "offer", connection.localDescription, { purpose: "cast-viewer", attempt: approval.attempt });
+    localCandidateFlushers.get(sessionId)?.();
+    addLocalShare(approval.peerId, sessionId, activeCast.stream, connection, { stopTracks: false, viewer: true });
+    startOutboundMonitor(sessionId, connection);
+    setStatus(`${peerLabel(approval.peerId)} consulte maintenant la diffusion.`);
+  } catch (error) {
+    localCandidateFlushers.delete(sessionId);
+    if (connections.get(sessionId) === connection) {
+      connections.delete(sessionId);
+      connection.close();
+    }
+    recordWebRtcSessionEvidence(sessionId, { phase: "failed", failure: error.message || "Échec de création de l’offre", attempt: approval.attempt });
+    throw error;
   }
 }
 
@@ -1451,30 +1527,31 @@ async function acceptCastRequest(sessionId, request) {
     await rejectCastRequest(sessionId, request, "La diffusion est terminée.");
     return;
   }
+  const approval = { peerId: request.fromPeerId, approvedAt: Date.now(), attempt: 1, retryUsed: false };
+  approvedCastSessions.set(sessionId, approval);
   logActivity("stream-request-accepted", { role: "emitter", sessionId, peerId: request.fromPeerId });
   try {
-    const connection = makeConnection(request.fromPeerId, sessionId, "emitter");
-    activeCast.stream.getTracks().forEach((track) => {
-      connection.addTrack(track, activeCast.stream);
-      logActivity("outbound-video-track-added", { role: "emitter", sessionId, peerId: request.fromPeerId, ...describeVideoTrack(track) });
-    });
-    const offer = await connection.createOffer();
-    await connection.setLocalDescription(offer);
-    logActivity("local-description-set", { role: "emitter", sessionId, peerId: request.fromPeerId, descriptionType: connection.localDescription?.type || null, iceGatheringState: connection.iceGatheringState, signalingState: connection.signalingState });
-    await waitForIceGatheringComplete(connection, sessionId, request.fromPeerId, "emitter");
-    await signal(request.fromPeerId, sessionId, "offer", connection.localDescription, { purpose: "cast-viewer" });
-    localCandidateFlushers.get(sessionId)?.();
-    addLocalShare(request.fromPeerId, sessionId, activeCast.stream, connection, { stopTracks: false, viewer: true });
-    startOutboundMonitor(sessionId, connection);
-    setStatus(`${peerLabel(request.fromPeerId)} consulte maintenant la diffusion.`);
+    await createApprovedCastOffer(sessionId, approval);
   } catch (error) {
-    localCandidateFlushers.delete(sessionId);
-    connections.get(sessionId)?.close();
-    connections.delete(sessionId);
-    recordWebRtcSessionEvidence(sessionId, { phase: "failed", failure: error.message || "Échec de création de l’offre" });
+    approvedCastSessions.delete(sessionId);
     logActivity("stream-request-accept-failed", { role: "emitter", sessionId, peerId: request.fromPeerId, message: error.message });
     setStatus(`Impossible d’accepter ${peerLabel(request.fromPeerId)} : ${error.message}`, true);
   }
+}
+
+async function restartApprovedCastSession(sessionId, approval) {
+  const existing = localShares.get(sessionId);
+  if (existing) {
+    stopOutboundMonitor(sessionId);
+    localCandidateFlushers.delete(sessionId);
+    localShares.delete(sessionId);
+    activeCast?.viewers.delete(sessionId);
+    document.querySelector(`[data-local-stream="${CSS.escape(sessionId)}"]`)?.remove();
+    existing.connection.close();
+  }
+  clearWebRtcSessionEvidence(sessionId);
+  logActivity("cast-session-retry-started", { role: "emitter", sessionId, peerId: approval.peerId, attempt: approval.attempt });
+  await createApprovedCastOffer(sessionId, approval);
 }
 
 async function rejectCastRequest(sessionId, request, reason = "Refusé par l’émetteur") {
@@ -1512,10 +1589,16 @@ function renderRequests() {
   }
 }
 
-async function acceptRequest(sessionId, request) {
+async function acceptRequest(sessionId, request, { automatic = false } = {}) {
   requests.delete(sessionId);
   renderRequests();
-  logActivity("share-request-accepted", { role: "receiver", sessionId, peerId: request.fromPeerId });
+  const viewerSession = viewerSessions.get(sessionId);
+  if (viewerSession) {
+    viewerSession.autoAccepted = viewerSession.autoAccepted || automatic;
+    viewerSession.awaitingRetryOffer = false;
+    viewerSession.firstFrameConfirmed = false;
+  }
+  logActivity(automatic ? "share-request-auto-accepted" : "share-request-accepted", { role: "receiver", sessionId, peerId: request.fromPeerId, purpose: request.purpose || "legacy", attempt: request.attempt || viewerSession?.attempt || 1 });
   try {
     const connection = makeConnection(request.fromPeerId, sessionId, "receiver");
     await connection.setRemoteDescription(request.payload);
@@ -1530,8 +1613,8 @@ async function acceptRequest(sessionId, request) {
     await waitForIceGatheringComplete(connection, sessionId, request.fromPeerId, "receiver");
     await signal(request.fromPeerId, sessionId, "answer", connection.localDescription);
     localCandidateFlushers.get(sessionId)?.();
-    watchForRemoteVideoTrack(sessionId, request.fromPeerId, connection);
-    setStatus(`Consultation de ${peerLabel(request.fromPeerId)} en cours.`);
+    scheduleViewerFirstFrameTimeout(sessionId, request.fromPeerId, connection);
+    setStatus(automatic ? `Autorisation reçue. Connexion à ${peerLabel(request.fromPeerId)} en cours.` : `Consultation de ${peerLabel(request.fromPeerId)} en cours.`);
   } catch (error) {
     recordWebRtcSessionEvidence(sessionId, { phase: "failed", failure: error.message || "Échec de création de la réponse" });
     logActivity("share-accept-failed", { role: "receiver", sessionId, peerId: request.fromPeerId, message: error.message });
@@ -1555,17 +1638,71 @@ async function handleSignal(message) {
   }
   if (message.type === "stream-request-rejected") {
     pendingViewerRequests.delete(message.fromPeerId);
+    viewerSessions.delete(message.sessionId);
     logActivity("stream-request-rejected", { role: "receiver", sessionId: message.sessionId, peerId: message.fromPeerId, reason: message.payload?.reason || "Refusé" });
     await refreshPeers();
     scheduleDiagnosticsRefresh();
     setStatus(`${peerLabel(message.fromPeerId)} a refusé la demande de consultation.`, true);
     return;
   }
+  if (message.type === "stream-retry-request") {
+    const approval = approvedCastSessions.get(message.sessionId);
+    const requestedAttempt = Number(message.payload?.attempt);
+    if (!approval || approval.peerId !== message.fromPeerId || approval.retryUsed || requestedAttempt !== approval.attempt + 1 || message.purpose !== "cast-viewer-retry") {
+      logActivity("stream-retry-rejected", { role: "emitter", sessionId: message.sessionId, peerId: message.fromPeerId, requestedAttempt, reason: "retry-not-authorized" });
+      signal(message.fromPeerId, message.sessionId, "stream-retry-rejected", { reason: "Nouvelle tentative non autorisée." }, { purpose: "cast-viewer-retry" }).catch(() => {});
+      return;
+    }
+    if (!activeCast) {
+      logActivity("stream-retry-rejected", { role: "emitter", sessionId: message.sessionId, peerId: message.fromPeerId, requestedAttempt, reason: "no-active-cast" });
+      signal(message.fromPeerId, message.sessionId, "stream-retry-rejected", { reason: "La diffusion est terminée." }, { purpose: "cast-viewer-retry" }).catch(() => {});
+      return;
+    }
+    approval.retryUsed = true;
+    approval.attempt = requestedAttempt;
+    logActivity("stream-retry-authorized", { role: "emitter", sessionId: message.sessionId, peerId: message.fromPeerId, attempt: approval.attempt });
+    try {
+      await restartApprovedCastSession(message.sessionId, approval);
+    } catch (error) {
+      logActivity("stream-retry-failed", { role: "emitter", sessionId: message.sessionId, peerId: message.fromPeerId, attempt: approval.attempt, message: error.message || "Nouvelle offre impossible" });
+      signal(message.fromPeerId, message.sessionId, "stream-retry-rejected", { reason: "La nouvelle tentative a échoué." }, { purpose: "cast-viewer-retry" }).catch(() => {});
+    }
+    return;
+  }
+  if (message.type === "stream-retry-rejected") {
+    const viewerSession = viewerSessions.get(message.sessionId);
+    if (viewerSession?.peerId === message.fromPeerId) {
+      viewerSession.awaitingRetryOffer = false;
+      if (pendingViewerRequests.get(message.fromPeerId) === message.sessionId) pendingViewerRequests.delete(message.fromPeerId);
+      setSessionState(message.sessionId, message.payload?.reason || "La nouvelle tentative a été refusée.", true);
+      setStatus(`${peerLabel(message.fromPeerId)} n’a pas pu relancer le partage.`, true);
+      logActivity("viewer-retry-rejected", { role: "receiver", sessionId: message.sessionId, peerId: message.fromPeerId, reason: message.payload?.reason || "Refusé" });
+    }
+    return;
+  }
   if (message.type === "offer") {
     if (!pendingCandidates.has(message.sessionId)) pendingCandidates.set(message.sessionId, []);
-    requests.set(message.sessionId, message);
-    pendingViewerRequests.delete(message.fromPeerId);
+    const viewerSession = viewerSessions.get(message.sessionId);
+    const pendingSessionId = pendingViewerRequests.get(message.fromPeerId);
+    const requestAge = viewerSession ? Date.now() - viewerSession.requestedAt : Number.POSITIVE_INFINITY;
+    const autoAccept = Boolean(viewerSession
+      && viewerSession.peerId === message.fromPeerId
+      && pendingSessionId === message.sessionId
+      && message.purpose === "cast-viewer"
+      && requestAge >= 0
+      && requestAge <= STREAM_REQUEST_TTL_MS
+      && (viewerSession.attempt === 1 || viewerSession.awaitingRetryOffer));
     logActivity("offer-received", { role: "receiver", sessionId: message.sessionId, peerId: message.fromPeerId, purpose: message.purpose || "legacy" });
+    pendingViewerRequests.delete(message.fromPeerId);
+    if (autoAccept) {
+      viewerSession.autoAccepted = true;
+      viewerSession.awaitingRetryOffer = false;
+      logActivity("offer-auto-accepted", { role: "receiver", sessionId: message.sessionId, peerId: message.fromPeerId, purpose: message.purpose, attempt: message.attempt || viewerSession.attempt, reason: "matching-regarder-request" });
+      await acceptRequest(message.sessionId, message, { automatic: true });
+      await refreshPeers();
+      return;
+    }
+    requests.set(message.sessionId, message);
     renderRequests();
     await refreshPeers();
     return;
@@ -1654,7 +1791,11 @@ function renderAvailableCasts(remotePeers) {
   const casts = remotePeers.filter((peer) => peer.casting && peerMatchesSearch(peer));
   availableCastsCountEl.textContent = String(casts.length);
   availableCastsEl.innerHTML = casts.length
-    ? casts.map((peer) => `<div class="available-cast"><span class="available-cast-icon" aria-hidden="true"><img src="/assets/cast.svg" alt="" /></span><span><strong>${escapeHtml(peer.castSource || "Diffusion disponible")}</strong><span class="peer-meta">${escapeHtml(peer.name)} · ${escapeHtml(peer.host)}</span><span class="share-active">${escapeHtml(peer.castSource || "Écran ou fenêtre")}</span>${compatibilityMarkup(peer)}</span><button class="outline" data-available-cast="${escapeHtml(peer.id)}"${peerCompatibility(peer).usable ? "" : " disabled"}>${peerCompatibility(peer).usable ? "Regarder" : "Incompatible"}</button></div>`).join("")
+    ? casts.map((peer) => {
+      const compatibility = peerCompatibility(peer);
+      const pending = pendingViewerRequests.has(peer.id);
+      return `<div class="available-cast"><span class="available-cast-icon" aria-hidden="true"><img src="/assets/cast.svg" alt="" /></span><span><strong>${escapeHtml(peer.castSource || "Diffusion disponible")}</strong><span class="peer-meta">${escapeHtml(peer.name)} · ${escapeHtml(peer.host)}</span><span class="share-active">${escapeHtml(peer.castSource || "Écran ou fenêtre")}</span>${compatibilityMarkup(peer)}</span><button class="outline" data-available-cast="${escapeHtml(peer.id)}"${compatibility.usable && !pending ? "" : " disabled"}>${!compatibility.usable ? "Incompatible" : pending ? "Demande envoyée" : "Regarder"}</button></div>`;
+    }).join("")
     : `<div class="peer-empty compact"><h3>Aucune diffusion disponible</h3><p>Une diffusion annoncée par un participant autorisé apparaîtra ici.</p></div>`;
   availableCastsEl.querySelectorAll("[data-available-cast]").forEach((button) => {
     button.onclick = () => requestStream(button.dataset.availableCast);
