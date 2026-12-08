@@ -44,10 +44,10 @@ Le chiffrement natif du média WebRTC doit être conservé, mais il ne remplace 
 La dépendance de production est contrôlée séparément de l’outillage de packaging :
 
 - `npm audit --omit=dev --audit-level=moderate` doit rester à zéro vulnérabilité ;
-- le lockfile force `tar` en version `8.1.5`, ce qui supprime les alertes élevées de la chaîne de build ;
-- `npm audit --audit-level=high` est exécuté par le workflow de release et doit réussir ;
-- onze alertes modérées restent actuellement dans la chaîne de construction Electron (`glob`/`minimatch` via `@electron/asar` et `electron-builder`). La correction proposée par npm rétrograderait `electron-builder` vers 25.1.0 et n’est pas appliquée sans validation de compatibilité ;
-- ces dépendances de build ne sont pas embarquées dans l’application distribuée. Leur mise à jour reste néanmoins suivie avant une annonce large.
+- le lockfile force `glob` en version `15.0.2`, `minimatch` en version `11.0.11` et `tar` en version `8.1.5`, ce qui supprime les alertes de la chaîne de build ;
+- `npm audit --omit=dev --audit-level=moderate` et `npm audit --audit-level=high` sont exécutés par le workflow de release et passent actuellement à zéro vulnérabilité ;
+- ces overrides dépassent les plages déclarées par certains outils Electron : ils sont donc réévalués à chaque mise à jour de `electron-builder`, avec `npm test` et un packaging NSIS obligatoires ;
+- ces dépendances de build ne sont pas embarquées dans l’application distribuée, mais leur intégrité reste suivie pour protéger la chaîne de distribution.
 
 Une alerte de dépendance ne doit pas être masquée pour rendre le tableau vert : elle doit être classée par périmètre, corrigée lorsque la correction est compatible, ou documentée avec une décision de risque.
 
