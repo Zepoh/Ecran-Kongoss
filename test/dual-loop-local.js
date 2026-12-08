@@ -8,14 +8,15 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 // This is the fast, deterministic loop. It uses two isolated agent processes
-// and two loopback addresses. It verifies LAN-like discovery and signaling,
+// on one portable loopback address, with separate HTTP and UDP ports. It verifies
+// LAN-like discovery and signaling,
 // but deliberately does not claim to validate real browser WebRTC media.
 const rootPath = fileURLToPath(new URL("..", import.meta.url));
 const serverPath = fileURLToPath(new URL("../src/server.js", import.meta.url));
 const temporaryDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "ecran-kongoss-dual-loop-"));
 const configurations = [
-  { name: "Loop-PC-A", host: "127.0.0.2", httpPort: 48240, discoveryPort: 48250 },
-  { name: "Loop-PC-B", host: "127.0.0.3", httpPort: 48241, discoveryPort: 48251 },
+  { name: "Loop-PC-A", host: "127.0.0.1", httpPort: 48240, discoveryPort: 48250 },
+  { name: "Loop-PC-B", host: "127.0.0.1", httpPort: 48241, discoveryPort: 48251 },
 ];
 const children = new Map();
 

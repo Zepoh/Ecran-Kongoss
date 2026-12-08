@@ -38,9 +38,11 @@ Ces valeurs doivent venir de tests exécutés, pas d’estimations de conception
 
 ## Boucles de validation automatisée
 
-Le dépôt contient une boucle locale indépendante dans `npm run local-loop-test`. Elle lance deux processus d’agent avec deux profils, deux identités, deux ports et les adresses loopback `127.0.0.2` et `127.0.0.3`. Elle vérifie la découverte dirigée, les métadonnées de protocole, l’autorisation, la signalisation, la révocation, l’indisponibilité et la reprise après redémarrage.
+Le dépôt contient une boucle locale indépendante dans `npm run local-loop-test`. Elle lance deux processus d’agent avec deux profils, deux identités, deux ports HTTP et deux ports UDP sur l’adresse loopback portable `127.0.0.1`. Elle vérifie la découverte dirigée, les métadonnées de protocole, l’autorisation, la signalisation, la révocation, l’indisponibilité et la reprise après redémarrage.
 
 Cette boucle ne valide pas une piste WebRTC réelle ni les conditions radio/pare-feu de deux PC. La validation externe est contrôlée par `npm run external-validation-gate`, qui exige un manifeste rempli avec des preuves réelles. Voir [dual-loop-validation.md](dual-loop-validation.md).
+
+Sur Windows, le test local ne nécessite pas de droits administrateur. Une erreur `EACCES` sur `127.0.0.1` peut signaler une sandbox qui interdit les connexions entre processus enfants ; dans ce cas, relancer la commande dans un PowerShell Windows normal et conserver l’échec de la sandbox comme non-validant.
 
 ## Évolution possible
 
